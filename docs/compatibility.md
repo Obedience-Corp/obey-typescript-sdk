@@ -1,13 +1,14 @@
 # Compatibility
 
 Status: pre-release. No version of this SDK has been verified against a
-running Obey CLI or daemon yet.
+running Obey CLI or daemon yet. The process layer and client are tested only
+against a fake `obey` executable in a container (`just test process`).
 
 | Item               | Target                                                                                                |
 | ------------------ | ----------------------------------------------------------------------------------------------------- |
 | Node.js            | 24 or newer                                                                                           |
 | Module format      | ESM only                                                                                              |
-| Obey CLI           | 0.12.0 or newer, with `obey doctor --json --capabilities-only`                                        |
+| Obey CLI           | 0.12.0 or newer; capabilities are read from `obey doctor --json`, as the Go SDK does                  |
 | Behavior reference | `obey-go-sdk` v0.3.0                                                                                  |
 | Conformance corpus | `obey-go-sdk` commit `4277561a9d25c01b0be8760964e6f082ec0b3a62`, 68 fixtures, no `corpus_version` yet |
 
@@ -18,5 +19,11 @@ its stderr belongs to the process layer.
 The SDK reads capabilities from the CLI and the daemon and never infers
 support from a version number.
 
-Verified combinations will be listed here once there is a client and a
-real-daemon test lane.
+| Platform | Process lane                                                                            | Shutdown                                              |
+| -------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| Linux    | `node:24-bookworm` container                                                            | SIGTERM, grace period, SIGKILL                        |
+| macOS    | Not run yet                                                                             | Same code path as Linux; unverified                   |
+| Windows  | Not run; the no-graceful-step path is tested on Linux by selecting the Windows contract | Kill after the grace period; cleanup reported unknown |
+
+Verified combinations with a real CLI and daemon will be listed here once
+there is a real-daemon test lane.
