@@ -4,7 +4,7 @@ import { isObject, type JsonObject, own, parseJson } from "./json.ts";
 import type { TurnRef, TurnState, TurnStatus, Usage } from "./types.ts";
 import { compact, deepFreeze, nonEmpty } from "./values.ts";
 
-const MAX_DURATION_MS = (2n ** 63n - 1n) / 1_000_000n;
+export const MAX_DURATION_MS = (2n ** 63n - 1n) / 1_000_000n;
 
 /** Maps handwritten lowercase and protojson TURN_* statuses to TURN_*; keeps unknowns. */
 export function canonicalTurnStatus(raw: string): TurnStatus {

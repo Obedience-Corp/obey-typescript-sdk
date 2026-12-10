@@ -4,13 +4,13 @@ Run agent work through the Obey daemon from Node.js: one-shot prompts, streamed
 activity, and durable sessions that keep running after your process exits.
 
 > **Status: pre-release, in development.** The package is not published to npm
-> and the API may change before 1.0. Today `ObeyClient` has one-shot
-> `runPrompt` and `streamPrompt`, `capabilities`, `refreshCapabilities` and
-> `status`, tested against a fake `obey` executable only, not yet against a
-> real CLI and daemon. Discovery (`providers`, `models`, `preflight`) is next.
-> Sessions, turns, approvals and observation are planned for 0.2, session
-> timers for 0.3; examples that use them do not run yet. See
-> [API overview](#api-overview).
+> and the API may change before 1.0. Today `ObeyClient` has the 0.1 and 0.2
+> surfaces: one-shot runs, capabilities, discovery, and durable sessions,
+> turns, approvals, controls and observation. They are tested against a fake
+> `obey` executable, and discovery, one-shot runs and the persistent
+> create/send/wait/stop path have passed against stable Obey 0.13.0 installed
+> by released Festival ([evidence](docs/integration-evidence.md)). Session
+> timers are planned for 0.3. See [API overview](#api-overview).
 
 ## What Obey is
 
@@ -126,6 +126,9 @@ npm install @obedience-corp/obey-sdk
 Requirements:
 
 - Node.js 24 or later. ESM-only, no runtime dependencies, bundled types.
+- TypeScript consumers need `@types/node` (`npm install -D @types/node`) with
+  `"types": ["node"]` or the default type roots. The declarations use
+  `AbortSignal` and `AsyncDisposable` from Node's types.
 - The `obey` CLI on `PATH`, installed through the Festival installer.
 - A running Obey daemon with your camp, provider and model configured. The SDK
   never starts, stops or configures the daemon.
@@ -180,21 +183,24 @@ await session.respondApproval({
 
 ## API overview
 
-Implemented today: `capabilities`, `refreshCapabilities`, `status`,
-`runPrompt` and `streamPrompt`. The rest of the table is the plan.
+| Workflow                   | API                                                                         | Release | Status      |
+| -------------------------- | --------------------------------------------------------------------------- | ------- | ----------- |
+| Discover routes            | `providers`, `models`, `refreshModels`, `preflight`                         | 0.1     | Implemented |
+| Check the daemon           | `capabilities`, `refreshCapabilities`, `status`                             | 0.1     | Implemented |
+| Run a prompt               | `runPrompt`, `streamPrompt`                                                 | 0.1     | Implemented |
+| Create or reopen a session | `createSession`, `openSession`                                              | 0.2     | Implemented |
+| Submit durable work        | `session.send`                                                              | 0.2     | Implemented |
+| Inspect or recover a turn  | `openTurn`, `turn.state`, `turn.wait`                                       | 0.2     | Implemented |
+| Read history and activity  | `session.transcript`, `session.attach`, `client.observe`                    | 0.2     | Implemented |
+| Handle approvals           | `session.pendingApprovals`, `session.respondApproval`                       | 0.2     | Implemented |
+| Control work explicitly    | `turn.cancel`, `session.stop`                                               | 0.2     | Implemented |
+| Session timers             | `timerOwner`, `session.timers`, `session.cancelTimer`, `timer_fired` events | 0.3     | Planned     |
 
-| Workflow                   | API                                                                         | Planned release |
-| -------------------------- | --------------------------------------------------------------------------- | --------------- |
-| Discover routes            | `providers`, `models`, `refreshModels`, `preflight`                         | 0.1             |
-| Check the daemon           | `capabilities`, `refreshCapabilities`, `status`                             | 0.1             |
-| Run a prompt               | `runPrompt`, `streamPrompt`                                                 | 0.1             |
-| Create or reopen a session | `createSession`, `openSession`                                              | 0.2             |
-| Submit durable work        | `session.send`                                                              | 0.2             |
-| Inspect or recover a turn  | `openTurn`, `turn.state`, `turn.wait`                                       | 0.2             |
-| Read history and activity  | `session.transcript`, `session.attach`, `client.observe`                    | 0.2             |
-| Handle approvals           | `session.pendingApprovals`, `session.respondApproval`                       | 0.2             |
-| Control work explicitly    | `turn.cancel`, `session.stop`                                               | 0.2             |
-| Session timers             | `timerOwner`, `session.timers`, `session.cancelTimer`, `timer_fired` events | 0.3             |
+`preflight` is a snapshot, not a reservation: `ready` means every reported
+check is ready, `hasFailures` means some check is explicitly unavailable or
+unsupported, and an `unknown` check is neither. `camp` and `workingDirectory`
+scoped preflight is refused with `unsupported_capability` until the CLI
+supports it.
 
 Options are plain readonly objects, validated at runtime, merged over the
 client's `sessionDefaults`. Returned objects are frozen. Every method takes
@@ -234,13 +240,21 @@ them as decimal strings. `rawRecord` keeps the exact text the CLI sent.
 - **Acceptance is not completion.** `send` resolves when the daemon accepts the
   turn. Call `turn.wait()` for the result.
 - **Persist your key first.** Without an `idempotencyKey`, the SDK generates
-  one with `crypto.randomUUID()` and reports it on the turn and on any error.
-  To recover after a crash, store your own key before calling `send`.
+  one (32 hex characters, as the Go SDK does) before starting the CLI and
+  reports it on the turn and on any error. To recover after a crash, store
+  your own key before calling `send` and resend with the same key.
+- **Uncertain sends say so.** A send that may have been accepted rejects with
+  `indeterminate_acceptance`, `acceptanceIndeterminate: true`, the key, and
+  the turn ID and receipt when one arrived. Resend with the same key or open
+  the turn; never send again with a new key.
 - **Nothing is retried or approved for you.** Run, create, send, approve,
   cancel and stop are never retried automatically. There is no auto-approval,
   and one-shot runs never answer approvals.
-- **Recovery is a state.** `turn.wait()` reports `TURN_RECOVERY_REQUIRED` as a
-  state. It does not resolve or replay the turn.
+- **Recovery is reported, not repaired.** `turn.wait()` rejects with
+  `recovery_required` and `partial` holding what was read; `turn.state()`
+  reports `TURN_RECOVERY_REQUIRED`. Neither resolves or replays the turn.
+- **Waiting only observes.** Aborting `turn.wait()` ends the wait. It never
+  cancels the turn or stops the session.
 - **One consumer per stream.** A second concurrent iterator rejects with
   `stream_misuse`. `break` out of `for await` closes the stream.
 - **Cancellation is explicit.** `turn.cancel()` cancels one turn;
@@ -279,7 +293,9 @@ just build              # compile src/ to dist/
 just lint               # type-check, format and lint checks
 just test unit          # in-memory unit tests for src/core
 just test conformance   # verify the corpus manifest, then run every fixture
-just test process       # spawn, backpressure and shutdown against a fake obey, in Docker
+just test process       # spawn, backpressure, shutdown and discovery against a fake obey, in Docker
+just test consumer      # pack, install offline into a strict consumer, run an example, in Docker
+just test installed     # packed SDK against stable Obey installed by released Festival, in Docker (networked)
 ```
 
 `test/conformance/` is a byte-exact copy of the Go SDK corpus; its source

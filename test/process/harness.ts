@@ -20,6 +20,7 @@ export function scratch(): string {
 }
 
 export interface Step {
+  /** Each line is written with "{call}" replaced by this step's invocation count. */
   readonly lines?: readonly string[];
   readonly exit?: number;
   readonly echo?: boolean;
@@ -37,9 +38,14 @@ export interface Step {
   readonly termStderr?: string;
   readonly ignoreTerm?: boolean;
   readonly hang?: boolean;
+  /** Writes `<log>.ready` after `lines`, as a barrier for the test. */
+  readonly ready?: boolean;
+  /** Writes `{args, input}` (stdin as UTF-8) to `<log>.payload`. */
+  readonly capture?: boolean;
 }
 
-export type Plan = Readonly<Record<string, Step>>;
+/** A step, or one step per call with the last repeating. */
+export type Plan = Readonly<Record<string, Step | readonly Step[]>>;
 
 export interface Fake {
   readonly dir: string;

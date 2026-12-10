@@ -1,0 +1,81 @@
+# Integration evidence
+
+## Obey 0.13.0 installed-release verification
+
+Clean SDK candidate `d475db88e241bba6592c86009db3cf1c73d624c8` passed
+`just test installed` on Linux arm64 (Docker on macOS), with Node.js v24.22.2.
+Released Festival 0.3.43 installed verified stable Obey 0.13.0 (build commit
+`72756a38`) from marketplace commit
+`84151d79cfeb15a3d88f3a1367c5a1538743c5c8`. Executable SHA-256:
+`21f233ece4ad242bf56e78aa358c9714d2eb7499b0a05419a28d7d612ce88549`.
+
+The consumer installed only the packed SDK and passed a strict type-check.
+Discovery made no endpoint requests for inventory and exactly one for the
+explicit refresh, reported tools-off and live requirements unsupported, and
+left no sessions or inference. `runPrompt` negotiated protocol v2, returned
+the exact fixture answer from one provider request, and the CLI read the owned
+session back as STOPPED with one turn. The release advertises the persistent
+protocols, so the check ran `createSession`, `send` and `wait`, a same-key
+resend that came back deduplicated without another provider request, `state`,
+and `stop`, then read the session back as STOPPED. With its daemon stopped,
+discovery returned `daemon_unavailable`, the run failed typed, and nothing
+started a daemon.
+
+`OBEY_EXPECT_VERSION=0.0.1` against the same release failed before the
+consumer ran: `Expected Obey 0.0.1, but Festival installed 0.13.0`.
+
+## Public installed-release check
+
+`just test installed` mirrors the Go SDK's installed lane. It builds and packs
+the candidate SDK from the read-only source and installs only that tarball into
+a clean, independent Node.js consumer (`test/consumer/installed`). The consumer
+must have exactly one dependency, the SDK, and must pass a strict type-check
+with `skipLibCheck` off. The tarball tests the current source; it is not a
+published SDK version.
+
+Released Festival installs stable Obey from its verified official marketplace
+in a disposable, non-root Docker container. The test records installer
+receipts, marketplace verification, versions, source provenance and hashes of
+the executable and the packed SDK in `.test-output/installed/`. Runtime
+sockets and databases stay inside the container. The only provider is an
+in-process OpenAI-compatible loopback fixture with a dummy key. The lane needs
+network access for npm and for the public Festival and Obey downloads. It
+needs no model credentials and no private checkout.
+
+The image is `node:24-bookworm` plus `python3` for the Go lane's receipt
+check, which is reused unchanged (`scripts/installed/verify-install.py`,
+`install-obey.sh`).
+
+Assertions:
+
+- **Discovery:** metadata-only provider inventory with zero endpoint
+  requests; selected model IDs with unknown capabilities preserved; exactly
+  one fetch for an explicit refresh; structured preflight; tools-off and live
+  requirements reported unsupported. Discovery must leave the session set
+  empty and the inference count at zero.
+- **One-shot run:** the exact prompt response, the negotiated protocol, exact
+  session and camp identity, one provider request, and an independent CLI
+  readback of one turn with the session stopped.
+- **Persistent operations, when advertised:** `createSession`, `send` and
+  `wait`, same-key deduplication, `state` and an explicit `stop`. Otherwise
+  the check requires a typed `unsupported_protocol` refusal, identical session
+  sets before and after, and no additional provider request.
+- **Daemon unavailable:** after it stops its own daemon, provider discovery
+  must return a typed `daemon_unavailable` and a run must fail typed, without
+  automatic daemon startup or another provider request.
+
+To certify a specific release:
+
+```sh
+FESTIVAL_VERSION=0.3.43 OBEY_EXPECT_VERSION=0.13.0 just test installed
+```
+
+The expected version must match the Festival receipt before the daemon starts,
+and the installed executable's version must match that receipt. A mismatch
+fails instead of silently certifying another release. Record
+`installed-release.json` and `sdk-report.json` together to tie installation
+provenance to behavior.
+
+This proves orchestration against the public daemon with a loopback provider.
+It does not prove external model quality, live event fidelity or tools-off
+enforcement.

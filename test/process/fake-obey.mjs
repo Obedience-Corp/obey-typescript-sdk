@@ -1,17 +1,43 @@
 #!/usr/bin/env node
 // Fake `obey` for the container process lane. FAKE_OBEY_PLAN names a JSON file mapping a
-// subcommand to the step it plays; FAKE_OBEY_LOG collects one line per invocation.
-import { appendFileSync, readFileSync } from "node:fs";
+// subcommand to the step it plays, or to an array of steps played one per call (the last
+// repeats); FAKE_OBEY_LOG collects one line per invocation.
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 
 const args = process.argv.slice(2);
-const command = args[0] === "--socket" ? args[2] : args[0];
+const rest = args[0] === "--socket" ? args.slice(2) : args;
+const command = rest[0];
 const plan = JSON.parse(readFileSync(process.env.FAKE_OBEY_PLAN, "utf8"));
-const step = plan[command] ?? { exit: 64, stderr: `unexpected command ${command}` };
+const keys = [];
+if (command === "doctor" && rest.includes("--capabilities-only")) {
+  keys.push("doctor --capabilities-only");
+}
+if (rest[1] !== undefined && !rest[1].startsWith("-")) {
+  for (const flag of rest.slice(2).filter((arg) => arg.startsWith("--"))) {
+    keys.push(`${command} ${rest[1]} ${flag}`);
+  }
+  keys.push(`${command} ${rest[1]}`);
+}
+keys.push(command);
+const key = keys.find((k) => plan[k] !== undefined);
+const log = process.env.FAKE_OBEY_LOG;
+const calls = log
+  ? readFileSync(log, "utf8")
+      .split("\n")
+      .filter((line) => line !== "" && JSON.parse(line).command === key).length
+  : 0;
+const entry = key === undefined ? undefined : plan[key];
+const step =
+  entry === undefined
+    ? { exit: 64, stderr: `unexpected command ${keys[0]}` }
+    : Array.isArray(entry)
+      ? entry[Math.min(calls, entry.length - 1)]
+      : entry;
 
-if (process.env.FAKE_OBEY_LOG) {
+if (log) {
   appendFileSync(
-    process.env.FAKE_OBEY_LOG,
-    `${JSON.stringify({ command, args, pid: process.pid, value: process.env.FAKE_OBEY_VALUE ?? null })}\n`,
+    log,
+    `${JSON.stringify({ command: key ?? command, args, pid: process.pid, value: process.env.FAKE_OBEY_VALUE ?? null })}\n`,
   );
 }
 
@@ -57,6 +83,9 @@ async function main() {
     process.stdin.destroy();
   } else {
     const input = await readStdin();
+    if (step.capture) {
+      writeFileSync(`${log}.payload`, JSON.stringify({ args, input: input.toString("utf8") }));
+    }
     if (step.echo) {
       await out(
         `${JSON.stringify({ args, stdinHex: input.toString("hex"), value: process.env.FAKE_OBEY_VALUE ?? null })}\n`,
@@ -76,8 +105,12 @@ async function main() {
     await out(Buffer.from(chunk.hex, "hex"));
     await sleep(chunk.delayMs ?? 0);
   }
-  for (const line of step.lines ?? []) {
+  for (const template of step.lines ?? []) {
+    const line = template.replaceAll("{call}", String(calls + 1));
     await out(`${line}\n`);
+  }
+  if (step.ready) {
+    writeFileSync(`${log}.ready`, "ready");
   }
   if (step.count) {
     const pad = "x".repeat(step.padBytes ?? 0);
