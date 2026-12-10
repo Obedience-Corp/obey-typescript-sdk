@@ -54,6 +54,9 @@ test("the constructor checks the executable and options synchronously", () => {
   assert.throws(() => new ObeyClient(FAKE, { limits: { eventQueueSize: -1 } }), {
     code: "invalid_options",
   });
+  assert.throws(() => new ObeyClient(FAKE, { limits: { shutdownGraceMs: 2 ** 31 } }), {
+    code: "invalid_options",
+  });
   assert.throws(
     () =>
       new ObeyClient(FAKE, {

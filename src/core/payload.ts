@@ -13,6 +13,7 @@ import {
   str,
 } from "./fields.ts";
 import { isObject, type JsonObject, own, parseJson } from "./json.ts";
+import { goTrimSpace } from "./text.ts";
 import { at, type Located, rawOf, transcriptEntry } from "./transcript.ts";
 import { canonicalTurnStatus } from "./turn.ts";
 import type {
@@ -436,7 +437,7 @@ export function decodeAcceptance(payload: Located): {
       deduplicated: bool(v, "deduplicated"),
     };
   });
-  if (a.turnId.trim() === "" || a.turnId.includes("\u0000")) {
+  if (goTrimSpace(a.turnId) === "" || a.turnId.includes("\u0000")) {
     throw payloadError("receipt turn ID missing");
   }
   if (!ACCEPTANCE_STATUSES.has(a.status)) {

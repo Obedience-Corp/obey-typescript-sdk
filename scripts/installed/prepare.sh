@@ -10,9 +10,9 @@ src=/demo/sdk-src
 mkdir -p "$src" /demo/pack
 tar -C /sdk --exclude=./node_modules --exclude=./dist --exclude=./.git --exclude=./.test-output -cf - . | tar -C "$src" -xf -
 (cd "$src" && npm ci --ignore-scripts --no-audit --no-fund >/dev/null)
-(cd "$src" && node_modules/.bin/tsc -p tsconfig.build.json)
-(cd "$src" && npm pack --silent --pack-destination /demo/pack >/demo/pack/name)
-tarball=/demo/pack/$(cat /demo/pack/name)
+# prepack builds dist/, the same path the consumer lane and npm publish take.
+(cd "$src" && npm pack --json --pack-destination /demo/pack >/demo/pack/pack.json)
+tarball=/demo/pack/$(node -p 'require("/demo/pack/pack.json")[0].filename')
 cp "$tarball" /demo/sdk.tgz
 sha256sum /demo/sdk.tgz | sed 's|/demo/sdk.tgz|sdk.tgz|' > /evidence/sdk-package.sha256
 

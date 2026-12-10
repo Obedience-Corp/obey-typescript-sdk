@@ -129,6 +129,10 @@ Requirements:
 - TypeScript consumers need `@types/node` (`npm install -D @types/node`) with
   `"types": ["node"]` or the default type roots. The declarations use
   `AbortSignal` and `AsyncDisposable` from Node's types.
+- `moduleResolution` `nodenext`, `node16` or `bundler` resolve the package
+  through `exports`. TypeScript 5 with `node10` resolves the top-level `types`;
+  TypeScript 7 no longer accepts `node10`. The package ships `src/` so source
+  and declaration maps lead go-to-definition to the TypeScript source.
 - The `obey` CLI on `PATH`, installed through the Festival installer.
 - A running Obey daemon with your camp, provider and model configured. The SDK
   never starts, stops or configures the daemon.
@@ -281,7 +285,9 @@ unsupported.
 Behavior follows the [Obey Go SDK](https://github.com/Obedience-Corp/obey-go-sdk),
 whose conformance corpus is vendored in `test/conformance/`. The Python SDK,
 `obey-sdk`, follows the same contract. Text that is not valid UTF-8
-is decoded as Go decodes it: each invalid byte becomes U+FFFD.
+is decoded as Go decodes it: each invalid byte becomes U+FFFD, and so does an
+escaped lone surrogate in a JSON string. Raw record text keeps the original
+bytes.
 
 ## Development
 
@@ -294,7 +300,7 @@ just lint               # type-check, format and lint checks
 just test unit          # in-memory unit tests for src/core
 just test conformance   # verify the corpus manifest, then run every fixture
 just test process       # spawn, backpressure, shutdown and discovery against a fake obey, in Docker
-just test consumer      # pack, install offline into a strict consumer, run an example, in Docker
+just test consumer      # pack from a clean tree via prepack, install offline into a strict consumer, run an example, in Docker
 just test installed     # packed SDK against stable Obey installed by released Festival, in Docker (networked)
 ```
 

@@ -5,6 +5,8 @@
   "license": "Apache-2.0",
   "description": "TypeScript SDK for the Obey daemon, driven through the installed obey CLI",
   "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -12,12 +14,16 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "src"
   ],
   "engines": {
     "node": ">=24"
   },
   "sideEffects": false,
+  "scripts": {
+    "prepack": "node -e \"import('node:fs').then((fs) => fs.rmSync('dist', { recursive: true, force: true }))\" && tsc -p tsconfig.build.json"
+  },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
     "@types/node": "24.19.4",

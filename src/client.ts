@@ -37,7 +37,7 @@ import { str } from "./core/fields.ts";
 import { isObject, parseJson } from "./core/json.ts";
 import { decodeReadError, type ReadError } from "./core/readerror.ts";
 import { type ProcessOutcome, ResultBuilder } from "./core/result.ts";
-import { utf8Length } from "./core/text.ts";
+import { goTrimSpace, utf8Length } from "./core/text.ts";
 import type {
   Capabilities,
   DaemonStatus,
@@ -378,7 +378,7 @@ export class ObeyClient implements AsyncDisposable {
     if (typeof request !== "object" || request === null) {
       throw invalid("preflight", "request must be an object");
     }
-    const provider = typeof request.provider === "string" ? request.provider.trim() : "";
+    const provider = typeof request.provider === "string" ? goTrimSpace(request.provider) : "";
     if (provider === "") {
       throw invalid("preflight", "provider is required");
     }
@@ -450,9 +450,9 @@ export class ObeyClient implements AsyncDisposable {
     }
     const ref: Scope = { campId: camp, sessionId: "" };
     if (
-      camp.trim() === "" ||
-      (opts.provider ?? "").trim() === "" ||
-      (opts.model ?? "").trim() === ""
+      goTrimSpace(camp) === "" ||
+      goTrimSpace(opts.provider ?? "") === "" ||
+      goTrimSpace(opts.model ?? "") === ""
     ) {
       throw scopedError(
         "invalid_input",
@@ -607,7 +607,7 @@ export class ObeyClient implements AsyncDisposable {
     const sessionIds = [...((ids as string[] | undefined) ?? [])];
     const camp = o.camp || this.#camp || this.#defaults.camp || "";
     const cursor = o.cursor ?? "";
-    if (camp.trim() === "" || camp.includes("\u0000") || cursor.includes("\u0000")) {
+    if (goTrimSpace(camp) === "" || camp.includes("\u0000") || cursor.includes("\u0000")) {
       throw new ObeyError({
         code: "invalid_input",
         operation: "observe",
@@ -615,7 +615,7 @@ export class ObeyClient implements AsyncDisposable {
       });
     }
     for (const id of sessionIds) {
-      if (id.trim() === "" || id.includes("\u0000")) {
+      if (goTrimSpace(id) === "" || id.includes("\u0000")) {
         throw new ObeyError({
           code: "invalid_input",
           operation: "observe",
@@ -742,7 +742,7 @@ export class ObeyClient implements AsyncDisposable {
     const operation = refresh ? "refresh_models" : "models";
     const signal = signalOf(options, operation);
     this.#checkOpen();
-    const id = typeof provider === "string" ? provider.trim() : "";
+    const id = typeof provider === "string" ? goTrimSpace(provider) : "";
     if (id === "") {
       throw invalid(operation, "provider is required");
     }

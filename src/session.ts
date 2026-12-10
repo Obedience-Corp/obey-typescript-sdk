@@ -148,11 +148,11 @@ function prepareSend(options: SendOptions | undefined): {
     throw invalid("session.send", "files must be an array of strings");
   }
   let problem: string | undefined;
-  if (utf8(key) > 128 || key.trim() !== key || key.includes("\u0000")) {
+  if (utf8(key) > 128 || goTrimSpace(key) !== key || key.includes("\u0000")) {
     problem = "invalid idempotency key: at most 128 bytes, no edge whitespace/NUL";
   } else if (utf8(clientRef) > 64 || clientRef.includes("\u0000")) {
     problem = "client reference must fit 64 bytes without NUL";
-  } else if (model.includes("\u0000") || (model !== "" && model.trim() === "")) {
+  } else if (model.includes("\u0000") || (model !== "" && goTrimSpace(model) === "")) {
     problem = "invalid model override";
   } else if (!SEND_MODES.has(mode)) {
     if (!mode.startsWith("vendor:")) {
@@ -272,7 +272,7 @@ export class Session {
       clientRef: opts.clientRef,
     };
     let problem: unknown = opts.problem ?? sessionRefProblem(this.ref);
-    if (problem === undefined && prompt.trim() === "") {
+    if (problem === undefined && goTrimSpace(prompt) === "") {
       problem = "prompt is required";
     }
     if (problem === undefined) {
@@ -578,7 +578,7 @@ export class Session {
     }
     const reason = decision.reason ?? "";
     if (
-      decision.callId.trim() === "" ||
+      goTrimSpace(decision.callId) === "" ||
       decision.callId.includes("\u0000") ||
       reason.includes("\u0000")
     ) {

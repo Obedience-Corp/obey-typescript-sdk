@@ -1,4 +1,5 @@
 import { ProtocolFailure } from "./failure.ts";
+import { goTrimSpace } from "./text.ts";
 import type { RunSettings, SessionOptions } from "./types.ts";
 
 const STRING_FIELDS = [
@@ -105,7 +106,7 @@ export function prepareRun(
   if ((options?.camp ?? "") === "" && clientCamp !== undefined && clientCamp !== "") {
     merged.camp = clientCamp;
   }
-  if ((merged.provider ?? "").trim() === "" || (merged.model ?? "").trim() === "") {
+  if (goTrimSpace(merged.provider ?? "") === "" || goTrimSpace(merged.model ?? "") === "") {
     throw invalid("provider and model are required");
   }
   const files = options?.files;
@@ -133,7 +134,7 @@ export function prepareRun(
 
 /** Throws invalid_input for a blank prompt (Go strings.TrimSpace check). */
 export function validatePrompt(prompt: unknown): string {
-  if (typeof prompt !== "string" || prompt.trim() === "") {
+  if (typeof prompt !== "string" || goTrimSpace(prompt) === "") {
     throw new ProtocolFailure("invalid_input", "prompt is required");
   }
   return prompt;

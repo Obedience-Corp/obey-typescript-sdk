@@ -3,6 +3,7 @@ import { ProtocolFailure } from "./failure.ts";
 import { enumText, optBool, optFlexibleInt, optNumberInt, str } from "./fields.ts";
 import { isObject, type JsonObject, type JsonValue, own, parseJson } from "./json.ts";
 import { pendingApprovalProjection } from "./payload.ts";
+import { goTrimSpace } from "./text.ts";
 import { at, type Located, rawOf } from "./transcript.ts";
 import { canonicalTurnStatus, MAX_DURATION_MS } from "./turn.ts";
 import type { Approval, SessionRef, TurnRef, TurnState, TurnStatus } from "./types.ts";
@@ -67,7 +68,7 @@ export function receiptIdentity(
     return "";
   }
   const id = typeof turnId === "string" ? turnId : "";
-  if (id.trim() === "" || id.includes("\u0000")) {
+  if (goTrimSpace(id) === "" || id.includes("\u0000")) {
     return "";
   }
   for (const variant of ["event", "queued", "undelivered_note"]) {
