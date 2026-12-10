@@ -4,14 +4,24 @@
 import { appendFileSync, readFileSync } from "node:fs";
 
 const args = process.argv.slice(2);
-const command = args[0] === "--socket" ? args[2] : args[0];
+const rest = args[0] === "--socket" ? args.slice(2) : args;
+const command = rest[0];
 const plan = JSON.parse(readFileSync(process.env.FAKE_OBEY_PLAN, "utf8"));
-const step = plan[command] ?? { exit: 64, stderr: `unexpected command ${command}` };
+const keys = [];
+if (command === "doctor" && rest.includes("--capabilities-only")) {
+  keys.push("doctor --capabilities-only");
+}
+if (rest[1] !== undefined && !rest[1].startsWith("-")) {
+  keys.push(`${command} ${rest[1]}`);
+}
+keys.push(command);
+const key = keys.find((k) => plan[k] !== undefined);
+const step = key === undefined ? { exit: 64, stderr: `unexpected command ${keys[0]}` } : plan[key];
 
 if (process.env.FAKE_OBEY_LOG) {
   appendFileSync(
     process.env.FAKE_OBEY_LOG,
-    `${JSON.stringify({ command, args, pid: process.pid, value: process.env.FAKE_OBEY_VALUE ?? null })}\n`,
+    `${JSON.stringify({ command: key ?? command, args, pid: process.pid, value: process.env.FAKE_OBEY_VALUE ?? null })}\n`,
   );
 }
 
@@ -76,7 +86,13 @@ async function main() {
     await out(Buffer.from(chunk.hex, "hex"));
     await sleep(chunk.delayMs ?? 0);
   }
-  for (const line of step.lines ?? []) {
+  const calls = process.env.FAKE_OBEY_LOG
+    ? readFileSync(process.env.FAKE_OBEY_LOG, "utf8")
+        .split("\n")
+        .filter((line) => line !== "" && JSON.parse(line).command === key).length
+    : 0;
+  for (const template of step.lines ?? []) {
+    const line = template.replaceAll("{call}", String(calls));
     await out(`${line}\n`);
   }
   if (step.count) {

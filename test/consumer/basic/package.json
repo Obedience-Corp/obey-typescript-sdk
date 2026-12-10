@@ -1,0 +1,8 @@
+{
+  "name": "obey-sdk-consumer-basic",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@obedience-corp/obey-sdk": "file:../sdk.tgz"
+  }
+}
