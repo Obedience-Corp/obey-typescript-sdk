@@ -271,6 +271,9 @@ export class Session {
       clientRef: opts.clientRef,
     };
     let problem: unknown = opts.problem ?? sessionRefProblem(this.ref);
+    if (problem === undefined && prompt.trim() === "") {
+      problem = "prompt is required";
+    }
     if (problem === undefined) {
       try {
         await validateSendFiles(prompt, opts.files, ops.cwd, signal);

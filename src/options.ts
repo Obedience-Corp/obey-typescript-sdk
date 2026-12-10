@@ -48,8 +48,13 @@ export function withSignal(signal: AbortSignal | undefined): CallOptions {
   return signal === undefined ? {} : { signal };
 }
 
-export /** The caller's signal plus the SDK's own bound for finite commands; dispose clears both. */
-function bounded(signal: AbortSignal | undefined, ms: number) {
+export interface Bounded {
+  readonly signal: AbortSignal;
+  readonly dispose: () => void;
+}
+
+/** The caller's signal plus the SDK's own bound for finite commands; dispose clears both. */
+export function bounded(signal: AbortSignal | undefined, ms: number): Bounded {
   const controller = new AbortController();
   const onAbort = () => controller.abort(signal?.reason);
   signal?.addEventListener("abort", onAbort, { once: true });

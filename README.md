@@ -4,13 +4,11 @@ Run agent work through the Obey daemon from Node.js: one-shot prompts, streamed
 activity, and durable sessions that keep running after your process exits.
 
 > **Status: pre-release, in development.** The package is not published to npm
-> and the API may change before 1.0. Today `ObeyClient` has the 0.1 surface:
-> one-shot `runPrompt` and `streamPrompt`, `capabilities`,
-> `refreshCapabilities`, `status`, and discovery (`providers`, `models`,
-> `refreshModels`, `preflight`), tested against a fake `obey` executable only,
-> not yet against a real CLI and daemon. Sessions, turns, approvals and observation are planned for 0.2, session
-> timers for 0.3; examples that use them do not run yet. See
-> [API overview](#api-overview).
+> and the API may change before 1.0. Today `ObeyClient` has the 0.1 and 0.2
+> surfaces: one-shot runs, capabilities, discovery, and durable sessions,
+> turns, approvals, controls and observation. They are tested against a fake
+> `obey` executable only, not yet against a real CLI and daemon. Session timers
+> are planned for 0.3. See [API overview](#api-overview).
 
 ## What Obey is
 
@@ -188,12 +186,12 @@ await session.respondApproval({
 | Discover routes            | `providers`, `models`, `refreshModels`, `preflight`                         | 0.1     | Implemented |
 | Check the daemon           | `capabilities`, `refreshCapabilities`, `status`                             | 0.1     | Implemented |
 | Run a prompt               | `runPrompt`, `streamPrompt`                                                 | 0.1     | Implemented |
-| Create or reopen a session | `createSession`, `openSession`                                              | 0.2     | Planned     |
-| Submit durable work        | `session.send`                                                              | 0.2     | Planned     |
-| Inspect or recover a turn  | `openTurn`, `turn.state`, `turn.wait`                                       | 0.2     | Planned     |
-| Read history and activity  | `session.transcript`, `session.attach`, `client.observe`                    | 0.2     | Planned     |
-| Handle approvals           | `session.pendingApprovals`, `session.respondApproval`                       | 0.2     | Planned     |
-| Control work explicitly    | `turn.cancel`, `session.stop`                                               | 0.2     | Planned     |
+| Create or reopen a session | `createSession`, `openSession`                                              | 0.2     | Implemented |
+| Submit durable work        | `session.send`                                                              | 0.2     | Implemented |
+| Inspect or recover a turn  | `openTurn`, `turn.state`, `turn.wait`                                       | 0.2     | Implemented |
+| Read history and activity  | `session.transcript`, `session.attach`, `client.observe`                    | 0.2     | Implemented |
+| Handle approvals           | `session.pendingApprovals`, `session.respondApproval`                       | 0.2     | Implemented |
+| Control work explicitly    | `turn.cancel`, `session.stop`                                               | 0.2     | Implemented |
 | Session timers             | `timerOwner`, `session.timers`, `session.cancelTimer`, `timer_fired` events | 0.3     | Planned     |
 
 `preflight` is a snapshot, not a reservation: `ready` means every reported
@@ -240,13 +238,21 @@ them as decimal strings. `rawRecord` keeps the exact text the CLI sent.
 - **Acceptance is not completion.** `send` resolves when the daemon accepts the
   turn. Call `turn.wait()` for the result.
 - **Persist your key first.** Without an `idempotencyKey`, the SDK generates
-  one with `crypto.randomUUID()` and reports it on the turn and on any error.
-  To recover after a crash, store your own key before calling `send`.
+  one (32 hex characters, as the Go SDK does) before starting the CLI and
+  reports it on the turn and on any error. To recover after a crash, store
+  your own key before calling `send` and resend with the same key.
+- **Uncertain sends say so.** A send that may have been accepted rejects with
+  `indeterminate_acceptance`, `acceptanceIndeterminate: true`, the key, and
+  the turn ID and receipt when one arrived. Resend with the same key or open
+  the turn; never send again with a new key.
 - **Nothing is retried or approved for you.** Run, create, send, approve,
   cancel and stop are never retried automatically. There is no auto-approval,
   and one-shot runs never answer approvals.
-- **Recovery is a state.** `turn.wait()` reports `TURN_RECOVERY_REQUIRED` as a
-  state. It does not resolve or replay the turn.
+- **Recovery is reported, not repaired.** `turn.wait()` rejects with
+  `recovery_required` and `partial` holding what was read; `turn.state()`
+  reports `TURN_RECOVERY_REQUIRED`. Neither resolves or replays the turn.
+- **Waiting only observes.** Aborting `turn.wait()` ends the wait. It never
+  cancels the turn or stops the session.
 - **One consumer per stream.** A second concurrent iterator rejects with
   `stream_misuse`. `break` out of `for await` closes the stream.
 - **Cancellation is explicit.** `turn.cancel()` cancels one turn;

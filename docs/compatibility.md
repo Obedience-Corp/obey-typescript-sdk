@@ -4,14 +4,15 @@ Status: pre-release. No version of this SDK has been verified against a
 running Obey CLI or daemon yet. The process layer and client are tested only
 against a fake `obey` executable in a container (`just test process`).
 
-| Item               | Target                                                                                                |
-| ------------------ | ----------------------------------------------------------------------------------------------------- |
-| Node.js            | 24 or newer                                                                                           |
-| Module format      | ESM only                                                                                              |
-| Obey CLI           | 0.12.0 or newer; capabilities are read from `obey doctor --json`, as the Go SDK does                  |
-| Discovery          | `obey doctor --json --capabilities-only`, then `obey.providers.list`/`models`/`check` version 1       |
-| Behavior reference | `obey-go-sdk` v0.3.0                                                                                  |
-| Conformance corpus | `obey-go-sdk` commit `4277561a9d25c01b0be8760964e6f082ec0b3a62`, 68 fixtures, no `corpus_version` yet |
+| Item               | Target                                                                                                                                          |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Node.js            | 24 or newer                                                                                                                                     |
+| Module format      | ESM only                                                                                                                                        |
+| Obey CLI           | 0.12.0 or newer; capabilities are read from `obey doctor --json`, as the Go SDK does                                                            |
+| Discovery          | `obey doctor --json --capabilities-only`, then `obey.providers.list`/`models`/`check` version 1                                                 |
+| Sessions           | `obey.session.create`/`send`/`attach`/`approve`/`stop`, `obey.turn.cancel`, `obey.observe` version 1; reads need `obey.machine.error` version 1 |
+| Behavior reference | `obey-go-sdk` v0.3.0                                                                                                                            |
+| Conformance corpus | `obey-go-sdk` commit `4277561a9d25c01b0be8760964e6f082ec0b3a62`, 68 fixtures, no `corpus_version` yet                                           |
 
 Conformance status: 67 of 68 fixtures are asserted against `src/core`.
 `legacy_read_failure` is skipped: it has no stdout records, and classifying

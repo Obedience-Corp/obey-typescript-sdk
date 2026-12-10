@@ -4,20 +4,36 @@ if (process.env.OBEY_SDK_TEST_CONTAINER !== "1") {
   throw new Error("run through just test process");
 }
 
-const [binary, env] = process.argv.slice(2) as [string, string];
+const [binary, env, mode = "stream"] = process.argv.slice(2) as [string, string, string?];
 const client = new ObeyClient(binary, {
   env: JSON.parse(env) as Record<string, string>,
   limits: { shutdownGraceMs: 200 },
 });
-const stream = await client.streamPrompt("hi", { provider: "p", model: "m" });
-for await (const _ of stream) {
-  break;
-}
+const ref = { campId: "c1", sessionId: "s1", turnId: "t1" };
 let code = "none";
-try {
-  await stream.result();
-} catch (error) {
-  code = isObeyError(error) ? error.code : String(error);
+const capture = async (work: () => Promise<unknown>) => {
+  try {
+    await work();
+  } catch (error) {
+    code = isObeyError(error) ? error.code : String(error);
+  }
+};
+if (mode === "wait") {
+  const turn = await client.openTurn(ref);
+  await capture(() => turn.wait({ signal: AbortSignal.timeout(500) }));
+} else if (mode === "attach") {
+  const session = await client.openSession(ref);
+  const stream = await session.attach();
+  for await (const _ of stream) {
+    break;
+  }
+  code = "attached";
+} else {
+  const stream = await client.streamPrompt("hi", { provider: "p", model: "m" });
+  for await (const _ of stream) {
+    break;
+  }
+  await capture(() => stream.result());
 }
 await client.close();
 const atClose = process.getActiveResourcesInfo();

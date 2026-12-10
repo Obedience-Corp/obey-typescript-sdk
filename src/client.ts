@@ -1366,6 +1366,18 @@ export class ObeyClient implements AsyncDisposable {
   }
 }
 
+/** Go joins context.Canceled or context.DeadlineExceeded into a canceled or timeout error. */
+function contextCause(code: string, cause: unknown): unknown {
+  const message = cause instanceof Error ? cause.message : String(cause);
+  if (code === "timeout") {
+    return new DOMException(message, { name: "TimeoutError", cause });
+  }
+  if (code === "canceled") {
+    return new DOMException(message, { name: "AbortError", cause });
+  }
+  return cause;
+}
+
 /** Go protocolCallError: the CLI's own error record, when validated, supplies the fields. */
 function protocolCallError(
   operation: string,
@@ -1406,7 +1418,7 @@ function protocolCallError(
       code,
       operation,
       message: cause instanceof Error ? cause.message : undefined,
-      cause,
+      cause: contextCause(code, cause),
       protocol: { name, version: 1 },
       exitCode: out.exitCode,
       stderrTail: out.stderrTail,
