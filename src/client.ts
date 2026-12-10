@@ -1,4 +1,5 @@
 import {
+  formatGoDuration,
   mergeSession,
   prepareRun,
   runArgs,
@@ -6,6 +7,20 @@ import {
   validateSessionOptions,
 } from "./core/argv.ts";
 import { Decoder } from "./core/decoder.ts";
+import {
+  decodeModelCatalog,
+  decodeProviderCatalog,
+  decodeReadiness,
+  discoveryHeader,
+  type ModelCatalog,
+  PROVIDER_CHECK,
+  PROVIDER_LIST,
+  PROVIDER_MODELS,
+  type PreflightRequest,
+  type ProviderCatalog,
+  type Readiness,
+  type ToolPolicy,
+} from "./core/discovery.ts";
 import {
   type DaemonProbe,
   daemonStatusFromPing,
@@ -64,6 +79,47 @@ export interface RunOptions extends SessionOptions {
 
 /** The capability probe argv, as Go Client.capabilities spawns it (pkg/obey/client.go). */
 export const CAPABILITY_PROBE_ARGS: readonly string[] = Object.freeze(["doctor", "--json"]);
+
+/** The handshake discovery uses instead of broad doctor health checks (Go discovery.go). */
+const DISCOVERY_PROBE_ARGS: readonly string[] = Object.freeze([
+  "doctor",
+  "--json",
+  "--capabilities-only",
+]);
+
+function discoveryDecodeError(operation: string, text: string, cause: unknown): ObeyError {
+  if (cause instanceof ProtocolFailure && cause.code === "scope_mismatch") {
+    return new ObeyError({ code: "scope_mismatch", operation, rawRecord: text, cause });
+  }
+  return new ObeyError(
+    compact({
+      code: "protocol_error",
+      operation,
+      message: cause instanceof Error ? cause.message : undefined,
+      rawRecord: text,
+      cause,
+    }),
+  );
+}
+
+/** Go joins context.DeadlineExceeded or context.Canceled into a CLI-reported timeout or cancel. */
+function machineErrorCause(code: string, message: string): Error {
+  if (code === "timeout") {
+    return new DOMException(message, "TimeoutError");
+  }
+  if (code === "canceled") {
+    return new DOMException(message, "AbortError");
+  }
+  return new Error(message);
+}
+
+function decodeDiscovery<T>(operation: string, text: string, decode: () => T): T {
+  try {
+    return decode();
+  } catch (error) {
+    throw discoveryDecodeError(operation, text, error);
+  }
+}
 
 /** Bounds for finite commands (Go unaryTimeout). Not exported from the package root. */
 export const timing = { unaryTimeoutMs: 30_000 };
@@ -286,6 +342,83 @@ export class ObeyClient implements AsyncDisposable {
     }
   }
 
+  /** Configured provider profiles and defaults; contacts no provider endpoint. */
+  async providers(options?: CallOptions): Promise<ProviderCatalog> {
+    const signal = signalOf(options, "providers");
+    const text = await this.#discovery(
+      "provider_list",
+      PROVIDER_LIST,
+      "providers",
+      ["providers"],
+      signal,
+    );
+    return decodeDiscovery("providers", text, () => decodeProviderCatalog(text));
+  }
+
+  /** The provider's model catalog, following the daemon's catalog cache policy. */
+  models(provider: string, options?: CallOptions): Promise<ModelCatalog> {
+    return this.#models(provider, false, options);
+  }
+
+  /** Asks the daemon for a new model catalog snapshot. */
+  refreshModels(provider: string, options?: CallOptions): Promise<ModelCatalog> {
+    return this.#models(provider, true, options);
+  }
+
+  /**
+   * A readiness snapshot for a provider and model. `ready` needs every check ready;
+   * `hasFailures` reports explicit unavailable or unsupported checks. Not a reservation.
+   */
+  async preflight(request: PreflightRequest, options?: CallOptions): Promise<Readiness> {
+    const signal = signalOf(options, "preflight");
+    this.#checkOpen();
+    if (typeof request !== "object" || request === null) {
+      throw invalid("preflight", "request must be an object");
+    }
+    const provider = typeof request.provider === "string" ? request.provider.trim() : "";
+    if (provider === "") {
+      throw invalid("preflight", "provider is required");
+    }
+    for (const key of ["model", "camp", "workingDirectory", "toolPolicy"] as const) {
+      if (request[key] !== undefined && typeof request[key] !== "string") {
+        throw invalid("preflight", `${key} must be a string`);
+      }
+    }
+    if (request.requireLiveEvents !== undefined && typeof request.requireLiveEvents !== "boolean") {
+      throw invalid("preflight", "requireLiveEvents must be a boolean");
+    }
+    if ((request.camp ?? "") !== "" || (request.workingDirectory ?? "") !== "") {
+      throw new ObeyError({
+        code: "unsupported_capability",
+        operation: "preflight",
+        message: "camp and working-directory preflight are not supported by this CLI contract",
+      });
+    }
+    const requested: string | undefined = request.toolPolicy;
+    const toolPolicy = requested === undefined || requested === "" ? "daemon" : requested;
+    if (toolPolicy !== "daemon" && toolPolicy !== "off") {
+      throw invalid("preflight", "unknown tool policy");
+    }
+    const model = request.model ?? "";
+    const requireLiveEvents = request.requireLiveEvents === true;
+    const args = ["providers", "check", provider, "--tools", toolPolicy];
+    if (model !== "") {
+      args.push("--model", model);
+    }
+    if (requireLiveEvents) {
+      args.push("--require-live-events");
+    }
+    const text = await this.#discovery("provider_check", PROVIDER_CHECK, "preflight", args, signal);
+    return decodeDiscovery("preflight", text, () =>
+      decodeReadiness(text, {
+        provider,
+        model,
+        toolPolicy: toolPolicy as ToolPolicy,
+        requireLiveEvents,
+      }),
+    );
+  }
+
   /** Runs one prompt in a session the CLI creates and cleans up, and resolves with its Result. */
   async runPrompt(prompt: string, options?: RunOptions): Promise<Result> {
     const stream = await this.streamPrompt(prompt, options);
@@ -353,6 +486,163 @@ export class ObeyClient implements AsyncDisposable {
     );
     builder.decoder.requireAcceptance = plan.requireAcceptance;
     return new RunStream(child, builder, plan.fidelity);
+  }
+
+  async #models(
+    provider: string,
+    refresh: boolean,
+    options: CallOptions | undefined,
+  ): Promise<ModelCatalog> {
+    const operation = refresh ? "refresh_models" : "models";
+    const signal = signalOf(options, operation);
+    this.#checkOpen();
+    const id = typeof provider === "string" ? provider.trim() : "";
+    if (id === "") {
+      throw invalid(operation, "provider is required");
+    }
+    const args = ["providers", "models", id];
+    if (refresh) {
+      args.push("--refresh");
+    }
+    const text = await this.#discovery("provider_models", PROVIDER_MODELS, operation, args, signal);
+    return decodeDiscovery(operation, text, () => decodeModelCatalog(text, id));
+  }
+
+  /**
+   * Go Client.discovery: the capabilities-only handshake, then the command, both inside one
+   * 30 s bound, with the remaining time forwarded as `--timeout`.
+   */
+  async #discovery(
+    key: string,
+    name: string,
+    operation: string,
+    args: readonly string[],
+    signal: AbortSignal | undefined,
+  ): Promise<string> {
+    this.#checkOpen();
+    const ms = timing.unaryTimeoutMs;
+    const deadline = Date.now() + ms;
+    const bound = bounded(signal, ms);
+    try {
+      const caps = await this.#finiteDocument(DISCOVERY_PROBE_ARGS, operation, bound.signal);
+      let supported = false;
+      let decodeError: unknown;
+      try {
+        const doc = decodeCapabilities(caps.text);
+        supported =
+          caps.out.exitCode === 0 && doc.healthStatus === "unknown" && supports(doc, key, name, 1);
+      } catch (error) {
+        decodeError = error;
+      }
+      if (!supported) {
+        throw new ObeyError(
+          compact({
+            code: "unsupported_protocol",
+            operation,
+            protocol: { name, version: 1 },
+            exitCode: caps.out.exitCode,
+            stderrTail: caps.out.stderrTail,
+            cause: decodeError ?? caps.out.failure,
+          }),
+        );
+      }
+      const remaining = Math.floor(deadline - Date.now());
+      if (remaining <= 0) {
+        throw new ObeyError({
+          code: "timeout",
+          operation,
+          cause: new DOMException("discovery deadline exceeded", "TimeoutError"),
+        });
+      }
+      const { text, out } = await this.#finiteDocument(
+        [...args, "--json", "--protocol-version", "1", "--timeout", formatGoDuration(remaining)],
+        operation,
+        bound.signal,
+      );
+      let head: ReturnType<typeof discoveryHeader>;
+      try {
+        head = discoveryHeader(text, name, out.exitCode);
+      } catch (error) {
+        throw discoveryDecodeError(operation, text, error);
+      }
+      switch (head.kind) {
+        case "ok":
+          return text;
+        case "machine_error":
+          throw new ObeyError(
+            compact({
+              code: head.code,
+              operation,
+              message: nonEmpty(head.message),
+              protocol: { name, version: 1 },
+              exitCode: out.exitCode,
+              stderrTail: out.stderrTail,
+              rawRecord: text,
+              cause: machineErrorCause(head.code, head.message),
+            }),
+          );
+        case "unsupported":
+          throw new ObeyError({
+            code: "unsupported_protocol",
+            operation,
+            protocol: { name: head.schema, version: head.version },
+            rawRecord: text,
+          });
+        default:
+          throw new ObeyError(
+            compact({
+              code: "command_error",
+              operation,
+              exitCode: out.exitCode,
+              stderrTail: out.stderrTail,
+              cause: out.failure,
+            }),
+          );
+      }
+    } finally {
+      bound.dispose();
+    }
+  }
+
+  /**
+   * Go finiteDocument: the whole output joined by newlines, bounded by maxRecordBytes. A
+   * nonzero exit alone is not an error here; aborts, limits and transport failures are.
+   */
+  async #finiteDocument(
+    args: readonly string[],
+    operation: string,
+    signal: AbortSignal,
+  ): Promise<{ readonly text: string; readonly out: ProcessOutcome }> {
+    const child = await this.#start(args, undefined, signal);
+    let text = "";
+    let bytes = 0;
+    let limited = false;
+    for (;;) {
+      const record = await child.drainNext();
+      if (record === undefined) {
+        break;
+      }
+      if (limited) {
+        continue;
+      }
+      bytes += utf8Length(record) + 1;
+      if (bytes > this.#limits.maxRecordBytes) {
+        limited = true;
+        child.cancel({ kind: "output_limit" });
+        continue;
+      }
+      text += `${record}\n`;
+    }
+    const out = await child.wait();
+    if (
+      limited ||
+      out.outputLimit === true ||
+      out.abort !== undefined ||
+      out.failure !== undefined
+    ) {
+      throw this.#invocationError(operation, limited ? { ...out, outputLimit: true } : out);
+    }
+    return { text, out };
   }
 
   #checkOpen(): void {

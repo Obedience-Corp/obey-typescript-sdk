@@ -1,5 +1,19 @@
 export type { CallOptions, ClientOptions, RunOptions } from "./client.ts";
 export { ObeyClient } from "./client.ts";
+export type {
+  CatalogMetadata,
+  CheckState,
+  DiscoveryDiagnostic,
+  KnownCheckState,
+  ModelCatalog,
+  ModelInfo,
+  PreflightRequest,
+  ProviderCatalog,
+  ProviderInfo,
+  Readiness,
+  ReadinessCheck,
+  ToolPolicy,
+} from "./core/discovery.ts";
 export type { KnownObeyErrorCode, ObeyErrorCode } from "./core/errors.ts";
 export { isObeyError, ObeyError, toJSONSafe } from "./core/errors.ts";
 export type {

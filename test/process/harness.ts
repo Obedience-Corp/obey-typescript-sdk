@@ -20,6 +20,7 @@ export function scratch(): string {
 }
 
 export interface Step {
+  /** Each line is written with "{call}" replaced by this step's invocation count. */
   readonly lines?: readonly string[];
   readonly exit?: number;
   readonly echo?: boolean;
