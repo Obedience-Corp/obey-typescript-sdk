@@ -342,6 +342,23 @@ test("send failures report uncertainty, the key and any known turn, and never re
   }
 });
 
+test("send_rejected and send_undelivered, scoped to the send, replay as their corpus codes", async () => {
+  for (const [name, code] of [
+    ["send_rejected", "daemon_error"],
+    ["send_undelivered", "undelivered_note"],
+  ] as const) {
+    const { client, fake, session } = await openSession({
+      "session send": { lines: fixture(name, SCOPE), exit: 1 },
+    });
+    const error = await obeyError(session.send("prompt", KEYS));
+    assert.equal(error.code, code, `${name}: ${error.message}`);
+    assert.equal(error.acceptanceIndeterminate, false, name);
+    assert.equal(error.idempotencyKey, "key1", name);
+    assert.equal(commands(fake).filter((c) => c === "session send").length, 1, name);
+    await client.close();
+  }
+});
+
 test("a validated, scoped CLI refusal is definite; an unknown validated code stays as sent", async () => {
   const definite = await openSession({
     "session send": {
