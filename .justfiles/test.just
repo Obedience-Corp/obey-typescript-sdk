@@ -18,3 +18,8 @@ process:
 [no-cd]
 consumer:
     bash scripts/test-consumer.sh
+
+# Candidate SDK against stable Obey installed by released Festival, in a disposable non-root container.
+[no-cd]
+installed:
+    bash scripts/test-installed.sh

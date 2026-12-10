@@ -293,6 +293,7 @@ just test unit          # in-memory unit tests for src/core
 just test conformance   # verify the corpus manifest, then run every fixture
 just test process       # spawn, backpressure, shutdown and discovery against a fake obey, in Docker
 just test consumer      # pack, install offline into a strict consumer, run an example, in Docker
+just test installed     # packed SDK against stable Obey installed by released Festival, in Docker (networked)
 ```
 
 `test/conformance/` is a byte-exact copy of the Go SDK corpus; its source
