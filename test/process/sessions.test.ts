@@ -453,7 +453,8 @@ test("send validates options and attachments locally, before any child, without 
   );
   const big = join(root, "large.png");
   writeFileSync(big, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
-  truncateSync(big, 3 * 1024 * 1024 + 1);
+  truncateSync(big, 10 * 1024 * 1024 + 1);
+  assert.equal((await obeyError(session.send("prompt", { files: [big] }))).code, "invalid_input");
   assert.equal(fake.invocations().length, before);
   await client.close();
 });

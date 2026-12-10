@@ -78,14 +78,15 @@ export function scopedError(
 }
 
 /** Go joins context.DeadlineExceeded or context.Canceled into timeout and canceled errors. */
-export function causeFor(code: string, message: string): Error {
+export function causeFor(code: string, message: string, inner?: unknown): Error {
+  const options = inner === undefined ? {} : { cause: inner };
   if (code === "timeout") {
-    return new DOMException(message, "TimeoutError");
+    return new DOMException(message, { name: "TimeoutError", ...options });
   }
   if (code === "canceled") {
-    return new DOMException(message, "AbortError");
+    return new DOMException(message, { name: "AbortError", ...options });
   }
-  return new Error(message);
+  return new Error(message, options);
 }
 
 /** Go validateSessionRef. */

@@ -119,7 +119,7 @@ async function harness(plan: Plan) {
   return h;
 }
 
-test("state replays the corpus turn documents and read refusals", async () => {
+test("state replays the corpus turn documents, read refusals and legacy_read_failure", async () => {
   const states: [string, string][] = [
     ["turn_completed", "TURN_COMPLETED"],
     ["turn_queued", "TURN_QUEUED"],
@@ -143,6 +143,14 @@ test("state replays the corpus turn documents and read refusals", async () => {
     ]);
     await client.close();
   }
+  const legacy = await harness({
+    "turn show": { lines: [], stderr: "Synthetic legacy failure", exit: 1 },
+  });
+  const unclassified = await obeyError(legacy.client.openTurn(TURN_REF));
+  assert.equal(unclassified.code, "protocol_error");
+  assert.equal(unclassified.exitCode, 1);
+  assert.match(unclassified.stderrTail ?? "", /Synthetic legacy failure/);
+  await legacy.client.close();
   for (const name of ["read_not_found", "read_scope_mismatch", "read_daemon_unavailable"]) {
     const { client } = await harness({ "turn show": { lines: fixtureLines(name), exit: 1 } });
     const error = await obeyError(client.openTurn(TURN_REF));
@@ -237,14 +245,11 @@ test("a queued acceptance and a turn finishing between the state read and the ma
   }
 });
 
-test("a terminal attach record also triggers the reread", async () => {
+test("a terminal attach record after the marker triggers its own reread", async () => {
+  const running = { lines: [turnDoc({ status: "running" })] };
   const { client } = await harness({
-    "turn show": [
-      { lines: [turnDoc({ status: "running" })] },
-      { lines: [turnDoc({ status: "running" })] },
-      { lines: [completed()] },
-    ],
-    "session attach": { lines: [marker, detached], exit: 1 },
+    "turn show": [running, running, running, { lines: [completed()] }],
+    "session attach": { lines: [marker, detached], hang: true },
     ...retained(),
   });
   const turn = await client.openTurn(TURN_REF);
