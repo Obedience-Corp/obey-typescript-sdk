@@ -102,6 +102,17 @@ function discoveryDecodeError(operation: string, text: string, cause: unknown): 
   );
 }
 
+/** Go joins context.DeadlineExceeded or context.Canceled into a CLI-reported timeout or cancel. */
+function machineErrorCause(code: string, message: string): Error {
+  if (code === "timeout") {
+    return new DOMException(message, "TimeoutError");
+  }
+  if (code === "canceled") {
+    return new DOMException(message, "AbortError");
+  }
+  return new Error(message);
+}
+
 function decodeDiscovery<T>(operation: string, text: string, decode: () => T): T {
   try {
     return decode();
@@ -567,6 +578,7 @@ export class ObeyClient implements AsyncDisposable {
               exitCode: out.exitCode,
               stderrTail: out.stderrTail,
               rawRecord: text,
+              cause: machineErrorCause(head.code, head.message),
             }),
           );
         case "unsupported":

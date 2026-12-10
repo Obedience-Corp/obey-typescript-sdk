@@ -118,6 +118,12 @@ test("discovery failures are typed", async () => {
     );
     const error = await obeyError(c.models("profile-a"));
     assert.equal(error.code, expected, name);
+    if (name === "timeout") {
+      assert.equal((error.cause as Error).name, "TimeoutError");
+    }
+    if (name === "canceled") {
+      assert.equal((error.cause as Error).name, "AbortError");
+    }
     if (expected === "scope_mismatch" || expected === "protocol_error") {
       assert.ok(error.rawRecord !== undefined, name);
     }
@@ -223,5 +229,20 @@ test("cancellation ends a blocked discovery command; the SDK's own bound is time
   } finally {
     timing.unaryTimeoutMs = saved;
   }
+  await c.close();
+});
+
+test("a failure during the handshake keeps its own code and never reaches the provider command", async () => {
+  const { client: c, fake: f } = client(
+    { "doctor --capabilities-only": { hang: true }, providers: { lines: [line(providersDoc())] } },
+    { limits: { shutdownGraceMs: 100 } },
+  );
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), 200);
+  assert.equal((await obeyError(c.providers({ signal: controller.signal }))).code, "canceled");
+  assert.deepEqual(
+    f.invocations().map((call) => call.command),
+    ["doctor --capabilities-only"],
+  );
   await c.close();
 });
