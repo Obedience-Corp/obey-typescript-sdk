@@ -236,6 +236,23 @@ export interface ActivityHistoryPage {
   readonly raw: string;
 }
 
+/** A pending timer the session's model set (Go Timer). */
+export interface Timer {
+  readonly timerId: string;
+  readonly label: string;
+  /** RFC 3339 text as received. */
+  readonly dueAt: string;
+  /** The countdown it was set with; 0 for a clock time. */
+  readonly lengthMs: number;
+  /** True when it starts a turn instead of reminding. */
+  readonly hasPrompt: boolean;
+  /** The repeat interval; 0 when it does not repeat. */
+  readonly everyMs: number;
+  /** Counts the next firing too; 0 when it does not repeat. */
+  readonly repeatsLeft: number;
+  readonly raw: string;
+}
+
 export interface TimerFired {
   readonly timerId: string;
   readonly label: string;

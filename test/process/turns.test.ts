@@ -428,6 +428,67 @@ test("attach replays backfill, marker and live events and detaches on close", as
   await client.close();
 });
 
+// The record Obey 0.13.0 sent for a 2s timer with a prompt in a session created with
+// timerPromptsToClient, rescoped to the test identities. It belongs to no turn.
+const fired = attachRecord({
+  live: {
+    type: "AGENT_TIMER_FIRED",
+    session_id: SESSION,
+    timestamp: "2026-12-10T02:43:24.405776267Z",
+    durable_sequence: "12",
+    timer_fired: {
+      timer_id: "1",
+      label: "soon",
+      due_at: "2026-12-10T02:43:24.403789849Z",
+      late_ms: "1",
+      prompt: "draw a cat",
+    },
+  },
+});
+
+test("attach projects a fired timer with no turn", async () => {
+  const { client } = await harness({ "session attach": liveAttach([marker, fired]) });
+  const session = await client.openSession(SESSION_REF);
+  const stream = await session.attach();
+  const [first, event] = await collect(stream, 2);
+  await stream.close();
+  assert.equal(first?.kind, "marker");
+  assert.equal(event?.kind, "timer_fired");
+  assert.equal(event?.turnId ?? "", "");
+  assert.equal(event?.durableSequence, 12n);
+  assert.equal(event?.completion, undefined);
+  assert.deepEqual(event?.timerFired, {
+    timerId: "1",
+    label: "soon",
+    dueAt: "2026-12-10T02:43:24.403789849Z",
+    lateMs: 1,
+    repeatsLeft: 0,
+    prompt: "draw a cat",
+  });
+  await client.close();
+});
+
+test("a fired timer during wait is not the turn result", async (t) => {
+  // As in Go, only the poll, the marker, a terminal or an error rereads the turn; a fired
+  // timer belongs to no turn, so the poll finds the completion.
+  timing.pollIntervalMs = 50;
+  t.after(() => {
+    timing.pollIntervalMs = 600_000;
+  });
+  const running = { lines: [turnDoc({ status: "running" })] };
+  const { client, fake } = await harness({
+    "turn show": [running, running, running, { lines: [completed()] }],
+    "session attach": { lines: [marker, fired], hang: true },
+    ...retained(),
+  });
+  const turn = await client.openTurn(TURN_REF);
+  const result = await turn.wait({ signal: AbortSignal.timeout(15_000) });
+  assert.equal(result.text, "Done");
+  assert.equal(result.turnId, TURN);
+  assert.equal(commands(fake).filter((c) => c === "session attach").length, 1);
+  await client.close();
+});
+
 test("attach that ends without its terminal is incomplete_stream", async () => {
   const { client } = await harness({
     "session attach": {

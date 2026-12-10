@@ -12,8 +12,14 @@ by released Festival; see [integration evidence](integration-evidence.md).
 | Obey CLI           | 0.12.0 or newer; capabilities are read from `obey doctor --json`, as the Go SDK does                                                            |
 | Discovery          | `obey doctor --json --capabilities-only`, then `obey.providers.list`/`models`/`check` version 1                                                 |
 | Sessions           | `obey.session.create`/`send`/`attach`/`approve`/`stop`, `obey.turn.cancel`, `obey.observe` version 1; reads need `obey.machine.error` version 1 |
+| Session timers     | `obey.session.timers` version 1 for `timerOwner`, `timers` and `cancelTimer`; version 2 for `timerPromptsToClient`                              |
 | Behavior reference | `obey-go-sdk` v0.3.0                                                                                                                            |
 | Conformance corpus | `obey-go-sdk` commit `4277561a9d25c01b0be8760964e6f082ec0b3a62`, 68 fixtures, no `corpus_version` yet                                           |
+
+`status().version` reads `daemon_version` and falls back to `version`. Obey
+0.13.0 sends only `daemon_version`; the Go SDK v0.3.0 reads only `version`, so its
+`DaemonStatus.Version` is empty against that release. The Python SDK makes the
+same choice as this one.
 
 Conformance status: 67 of 68 fixtures are asserted against `src/core`.
 `legacy_read_failure` has no stdout records, so the process lane replays it

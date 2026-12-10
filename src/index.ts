@@ -43,6 +43,7 @@ export type {
   SessionRef,
   StreamFidelity,
   Terminal,
+  Timer,
   TimerFired,
   ToolCall,
   ToolResult,

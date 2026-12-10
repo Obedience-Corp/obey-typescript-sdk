@@ -10,15 +10,19 @@ import {
   isObeyError,
   ObeyClient,
   type ObeyError,
+  type ObeyEvent,
   type Session,
+  type SessionOptions,
   type SessionRef,
   type TurnRef,
   toJSONSafe,
 } from "@obedience-corp/obey-sdk";
 import { type OwnedDaemon, startDaemon } from "./daemon.ts";
-import { ANSWER, CompletionFixture, FIXTURE_KEY, MODEL, PROVIDER, serve } from "./fixture.ts";
+import { ANSWER, CompletionFixture, FIXTURE_KEY, MODEL, Plan, PROVIDER, serve } from "./fixture.ts";
 
 const run = promisify(execFile);
+const TIMER_OWNER = "sdk-installed:main";
+const TIMER_PROMPT = "installed fixture timer prompt";
 
 interface Options {
   readonly binary: string;
@@ -42,7 +46,9 @@ interface Report {
   success: boolean;
   error?: string;
   obey_version?: string;
+  status_version?: string;
   protocols?: Capabilities["protocols"];
+  daemon_features?: Record<string, boolean>;
   run_protocol?: number;
   run_session?: SessionRef;
   run_cleanup?: string;
@@ -53,6 +59,12 @@ interface Report {
   persistent_ref?: TurnRef;
   session_ids_before?: string[];
   session_ids_after?: string[];
+  timers: string;
+  timer_detail?: Record<string, unknown>;
+  approve: string;
+  approval?: { call_id: string; tool_name: string };
+  cancel: string;
+  cancel_status?: string;
   provider_requests: number;
   daemon_unavailable_code?: string;
   no_auto_start: boolean;
@@ -307,6 +319,274 @@ class Probe {
     }
   }
 
+  /** Creates a session, runs `steps` on it, stops it and reads the STOPPED record back. */
+  async owned(
+    name: string,
+    turns: number,
+    options: SessionOptions,
+    steps: (session: Session) => Promise<void>,
+  ): Promise<void> {
+    const client = this.client();
+    try {
+      const session = await client.createSession({
+        provider: PROVIDER,
+        model: MODEL,
+        ...options,
+        signal: this.signal,
+      });
+      try {
+        await steps(session);
+      } catch (error) {
+        await session.stop({ signal: AbortSignal.timeout(10_000) }).catch(() => {});
+        throw error;
+      }
+      await session.stop({ signal: this.signal });
+      await this.stopped(session.ref, turns, `${name}-session-info.json`);
+    } finally {
+      await client.close();
+    }
+  }
+
+  async timers(caps: Capabilities): Promise<void> {
+    if (!supports(caps, "session_timers", "obey.session.timers", 2)) {
+      const client = this.client();
+      try {
+        const refused = await failure(
+          client.createSession({
+            provider: PROVIDER,
+            model: MODEL,
+            timerOwner: TIMER_OWNER,
+            timerPromptsToClient: true,
+            signal: this.signal,
+          }),
+        );
+        if (refused?.code !== "unsupported_protocol") {
+          throw new Error(`unadvertised timer options did not refuse: ${refused?.code}`);
+        }
+      } finally {
+        await client.close();
+      }
+      this.report.timers = "unsupported";
+      console.log("Timers: not advertised; typed unsupported_protocol");
+      return;
+    }
+    await this.owned(
+      "timers",
+      2,
+      { mode: "discussion", timerOwner: TIMER_OWNER, timerPromptsToClient: true },
+      (session) => this.timerSteps(session),
+    );
+    this.report.timers = "executed";
+    console.log(
+      "Timers: model-set timer listed by two clients, cancelled, unknown cancel not_found; a 2s prompt timer fired on attach to the client and started no turn",
+    );
+  }
+
+  async timerSteps(session: Session): Promise<void> {
+    const signal = this.signal;
+    this.fixture.script(
+      new Plan("timer", { action: "set", in: "10m", label: "stretch" }),
+      new Plan(),
+    );
+    const set = await (await session.send("set a ten minute timer", { signal })).wait({ signal });
+    if (set.text !== ANSWER) {
+      throw new Error("timer turn did not finish with the fixture answer");
+    }
+    const pending = await session.timers({ signal });
+    const [first] = pending;
+    if (
+      pending.length !== 1 ||
+      first === undefined ||
+      first.label !== "stretch" ||
+      first.lengthMs !== 600_000 ||
+      first.hasPrompt ||
+      !(Date.parse(first.dueAt) > Date.now())
+    ) {
+      throw new Error(`timers() did not list the model's timer: ${JSON.stringify(pending)}`);
+    }
+    await writeJSON(join(this.opts.evidence, "timers.json"), pending);
+    const other = this.client(session.ref.campId);
+    try {
+      const listed = await (await other.openSession(session.ref, { signal })).timers({ signal });
+      if (JSON.stringify(listed) !== JSON.stringify(pending)) {
+        throw new Error("a second client's timers() disagrees with the first");
+      }
+    } finally {
+      await other.close();
+    }
+    const cancelled = await session.cancelTimer(first.timerId, { signal });
+    if (cancelled.timerId !== first.timerId || cancelled.label !== "stretch") {
+      throw new Error("cancelTimer did not return the cancelled timer");
+    }
+    if ((await session.timers({ signal })).length !== 0) {
+      throw new Error("a cancelled timer is still pending");
+    }
+    const unknown = await failure(session.cancelTimer(first.timerId, { signal }));
+    if (unknown?.code !== "not_found") {
+      throw new Error(`unknown timer cancel was not not_found: ${unknown?.code}`);
+    }
+
+    const stream = await session.attach({ signal });
+    let fired: ObeyEvent | undefined;
+    let armedId = "";
+    let before = 0;
+    const started = Date.now();
+    try {
+      const events = stream[Symbol.asyncIterator]();
+      const next = async (kind: string): Promise<ObeyEvent> => {
+        for (;;) {
+          const step = await events.next();
+          if (step.done === true) {
+            throw new Error(`attach ended before a ${kind} event`);
+          }
+          if (step.value.kind === kind) {
+            return step.value;
+          }
+        }
+      };
+      await next("marker");
+      this.fixture.script(
+        new Plan("timer", { action: "set", in: "2s", label: "soon", prompt: TIMER_PROMPT }),
+        new Plan(),
+      );
+      const soon = await (await session.send("set a short timer", { signal })).wait({ signal });
+      if (soon.text !== ANSWER) {
+        throw new Error("prompt timer turn did not finish with the fixture answer");
+      }
+      const armed = await session.timers({ signal });
+      if (armed.length !== 1 || armed[0]?.label !== "soon" || armed[0]?.hasPrompt !== true) {
+        throw new Error(`timers() did not list the prompt timer: ${JSON.stringify(armed)}`);
+      }
+      armedId = armed[0].timerId;
+      before = this.fixture.count();
+      fired = await next("timer_fired");
+    } finally {
+      await stream.close();
+    }
+    const event = fired.timerFired;
+    if (
+      event === undefined ||
+      event.timerId !== armedId ||
+      event.label !== "soon" ||
+      event.prompt !== TIMER_PROMPT ||
+      (fired.turnId ?? "") !== ""
+    ) {
+      throw new Error(`timer_fired projection mismatch: ${JSON.stringify(event)}`);
+    }
+    if ((await session.timers({ signal })).length !== 0) {
+      throw new Error("a fired timer is still pending");
+    }
+    if (this.fixture.count() !== before) {
+      throw new Error("a client-delivered timer prompt reached the provider");
+    }
+    await writeFile(join(this.opts.evidence, "timer-fired.json"), fired.rawRecord, { mode: 0o600 });
+    this.report.timer_detail = {
+      listed: pending.length,
+      unknown_cancel_code: unknown.code,
+      fired_after_seconds: Math.round((Date.now() - started) / 100) / 10,
+      fired_prompt: event.prompt,
+    };
+  }
+
+  async approve(caps: Capabilities): Promise<void> {
+    if (!supports(caps, "session_approve", "obey.session.approve", 1)) {
+      this.report.approve = "unsupported";
+      console.log("Approve: not advertised; skipped");
+      return;
+    }
+    await this.owned("approve", 1, { mode: "supervised" }, (session) => this.approveSteps(session));
+    this.report.approve = "executed";
+    console.log("Approve: supervised tool call held for approval, approved, then ran once");
+  }
+
+  async approveSteps(session: Session): Promise<void> {
+    const signal = this.signal;
+    const args = { args: ["__manifest"] };
+    this.fixture.script(new Plan("camp_command", args), new Plan());
+    const before = this.fixture.count();
+    const turn = await session.send("list the permitted camp commands", { signal });
+    const deadline = Date.now() + 30_000;
+    let pending = await session.pendingApprovals({ signal });
+    while (pending.length === 0 && Date.now() < deadline) {
+      await sleep(100);
+      pending = await session.pendingApprovals({ signal });
+    }
+    const [request] = pending;
+    if (pending.length !== 1 || request === undefined) {
+      throw new Error(`expected one pending approval: ${JSON.stringify(pending)}`);
+    }
+    if (
+      !request.callId.startsWith("call_fixture_") ||
+      request.toolName !== "camp_command" ||
+      JSON.stringify(JSON.parse(request.arguments)) !== JSON.stringify(args)
+    ) {
+      throw new Error(
+        `pending approval does not match the scripted call: ${JSON.stringify(request)}`,
+      );
+    }
+    if (this.fixture.count() !== before + 1) {
+      throw new Error("the tool ran before it was approved");
+    }
+    await session.respondApproval({ callId: request.callId, approve: true }, { signal });
+    if ((await turn.wait({ signal })).text !== ANSWER) {
+      throw new Error("approved turn did not finish");
+    }
+    if (
+      this.fixture.count() !== before + 2 ||
+      !this.fixture.lastToolResult().includes('"cli":"camp"')
+    ) {
+      throw new Error("the approved tool result did not reach the provider");
+    }
+    if ((await session.pendingApprovals({ signal })).length !== 0) {
+      throw new Error("approval still pending");
+    }
+    this.report.approval = { call_id: request.callId, tool_name: request.toolName };
+  }
+
+  async cancel(caps: Capabilities): Promise<void> {
+    if (
+      !supports(caps, "turn_cancel", "obey.turn.cancel", 1) ||
+      this.report.daemon_features?.cancel_turn !== true
+    ) {
+      this.report.cancel = "unsupported";
+      console.log("Cancel: not advertised; skipped");
+      return;
+    }
+    await this.owned("cancel", 1, { mode: "discussion" }, (session) => this.cancelSteps(session));
+    this.report.cancel = "executed";
+    console.log("Cancel: running turn cancelled; wait reports canceled; state CANCELLED");
+  }
+
+  async cancelSteps(session: Session): Promise<void> {
+    const signal = this.signal;
+    const plan = new Plan("", {}, true);
+    this.fixture.script(plan);
+    let status: string;
+    let turn: Awaited<ReturnType<Session["send"]>>;
+    try {
+      turn = await session.send("a turn the provider holds open", { signal });
+      await within(plan.arrived, 30_000, "the held provider request never arrived");
+      if ((await turn.state({ signal })).status !== "TURN_RUNNING") {
+        throw new Error("held turn is not running");
+      }
+      status = (await turn.cancel({ signal })).status;
+    } finally {
+      plan.release();
+    }
+    if (status !== "TURN_CANCELLED") {
+      throw new Error(`cancel disposition: ${status}`);
+    }
+    const waited = await failure(turn.wait({ signal }));
+    if (waited?.code !== "canceled") {
+      throw new Error(`wait on a cancelled turn: ${waited?.code ?? "succeeded"}`);
+    }
+    const state = await turn.state({ signal });
+    if (state.status !== "TURN_CANCELLED") {
+      throw new Error(`cancelled turn state: ${state.status}`);
+    }
+    this.report.cancel_status = state.status;
+  }
+
   async unavailable(): Promise<void> {
     const count = this.fixture.count();
     if (await reachable(this.socket)) {
@@ -371,6 +651,9 @@ async function execute(o: Options): Promise<void> {
     success: false,
     live_events: "",
     persistent: "not_tested",
+    timers: "not_tested",
+    approve: "not_tested",
+    cancel: "not_tested",
     provider_requests: 0,
     no_auto_start: false,
   };
@@ -464,6 +747,13 @@ async function check(o: Options, r: Report, cleanups: (() => Promise<unknown>)[]
   r.protocols = caps.protocols;
   JSON.parse(caps.raw);
   await writeFile(join(o.evidence, "doctor.json"), caps.raw, { mode: 0o600 });
+  const status = await client.status({ signal });
+  r.daemon_features = { ...status.features };
+  r.status_version = status.version;
+  if (status.version === "" || !version.includes(status.version)) {
+    throw new Error(`status version ${JSON.stringify(status.version)} does not match ${version}`);
+  }
+  await writeFile(join(o.evidence, "status.json"), status.raw, { mode: 0o600 });
   const initial = await p.sessions(o.camp, "sessions-initial.json");
   if (initial.length !== 0) {
     throw new Error("fixture camp unexpectedly contains sessions");
@@ -576,6 +866,12 @@ async function check(o: Options, r: Report, cleanups: (() => Promise<unknown>)[]
     }
     r.persistent = "executed";
     console.log("Persistent: create/send/wait/same-key dedup/stop verified; one provider request");
+    await p.timers(caps);
+    await p.approve(caps);
+    await p.cancel(caps);
+    if (p.fixture.unused() !== 0) {
+      throw new Error("a scripted provider plan was never requested");
+    }
   }
   r.provider_requests = p.fixture.count();
   await daemon.stop();
@@ -605,6 +901,18 @@ async function resolveBinary(binary: string): Promise<string> {
   }
   const { stdout } = await run("sh", ["-c", 'command -v "$1"', "sh", binary]);
   return resolve(stdout.trim());
+}
+
+async function within(promise: Promise<void>, ms: number, message: string): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), ms);
+  });
+  try {
+    await Promise.race([promise, expired]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function failure(promise: Promise<unknown>): Promise<ObeyError | undefined> {

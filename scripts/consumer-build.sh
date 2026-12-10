@@ -16,7 +16,7 @@ tarball=/tmp/pack/$(cat /tmp/pack/name)
 
 tar -tzf "$tarball" | sed 's|^package/||' | sort >/tmp/pack/actual.txt
 {
-  printf '%s\n' package.json README.md
+  printf '%s\n' package.json README.md LICENSE
   (cd /tmp/src/src && find . -name '*.ts' | sed 's|^\./||; s|\.ts$||') | while read -r module; do
     printf 'dist/%s.js\ndist/%s.js.map\ndist/%s.d.ts\ndist/%s.d.ts.map\n' "$module" "$module" "$module" "$module"
   done
@@ -25,7 +25,12 @@ if ! diff -u /tmp/pack/expected.txt /tmp/pack/actual.txt; then
   echo 'packed file list differs from the expected dist/ set' >&2
   exit 1
 fi
-printf 'packed %s: %s files, only package.json, README.md and dist/\n' "$(basename "$tarball")" "$(wc -l </tmp/pack/actual.txt | tr -d ' ')"
+mkdir /tmp/pack/unpacked
+tar -C /tmp/pack/unpacked -xzf "$tarball" package/LICENSE package/package.json
+cmp /sdk/LICENSE /tmp/pack/unpacked/package/LICENSE || { echo 'packed LICENSE differs from the source LICENSE' >&2; exit 1; }
+license=$(node -p 'require("/tmp/pack/unpacked/package/package.json").license')
+[ "$license" = Apache-2.0 ] || { echo "packed package.json license is $license" >&2; exit 1; }
+printf 'packed %s: %s files, only package.json, README.md, LICENSE (Apache-2.0) and dist/\n' "$(basename "$tarball")" "$(wc -l </tmp/pack/actual.txt | tr -d ' ')"
 
 cp "$tarball" /tmp/work/sdk.tgz
 mkdir /tmp/work/basic

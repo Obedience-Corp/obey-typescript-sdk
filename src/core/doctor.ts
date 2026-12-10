@@ -101,8 +101,11 @@ export function daemonStatusFromPing(payloadText: string): DaemonStatus {
         features[key] = flag;
       }
     }
+    // Obey sends daemon_version; Go reads only version, which Obey does not send. Prefer
+    // daemon_version and fall back to version, as the Python SDK does.
+    const daemonVersion = str(root, "daemon_version");
     status = {
-      version: str(root, "version"),
+      version: daemonVersion !== "" ? daemonVersion : str(root, "version"),
       hostname: str(root, "hostname"),
       capabilitiesPresent: capabilities !== undefined,
       features: Object.freeze(features),

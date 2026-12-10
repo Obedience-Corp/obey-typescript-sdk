@@ -75,3 +75,12 @@ export function decodeUtf8(
     return out + strict.decode(bytes.subarray(runStart));
   }
 }
+
+/** Go unicode.IsSpace: JavaScript's trim() also strips U+FEFF and keeps U+0085. */
+const GO_SPACE = "[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]";
+const GO_TRIM = new RegExp(`^${GO_SPACE}+|${GO_SPACE}+$`, "g");
+
+/** Go strings.TrimSpace. */
+export function goTrimSpace(value: string): string {
+  return value.replace(GO_TRIM, "");
+}

@@ -48,6 +48,9 @@ check, which is reused unchanged (`scripts/installed/verify-install.py`,
 
 Assertions:
 
+- **Capabilities and status:** a valid doctor document, and `status()`
+  reports the daemon features with a non-empty version that matches
+  `obey version`.
 - **Discovery:** metadata-only provider inventory with zero endpoint
   requests; selected model IDs with unknown capabilities preserved; exactly
   one fetch for an explicit refresh; structured preflight; tools-off and live
@@ -60,6 +63,24 @@ Assertions:
   `wait`, same-key deduplication, `state` and an explicit `stop`. Otherwise
   the check requires a typed `unsupported_protocol` refusal, identical session
   sets before and after, and no additional provider request.
+- **Session timers, when `session_timers` v2 is advertised:** a session
+  created with `timerOwner` and `timerPromptsToClient`. The fixture scripts
+  the model's `timer` tool to set a 10 minute timer; `timers()` lists it, and
+  a second client lists the same timers. `cancelTimer` returns it, `timers()`
+  is then empty, and cancelling it again fails with `not_found`. With `attach`
+  open past its marker, the model sets a 2 second timer with a prompt; a
+  `timer_fired` event with no turn arrives carrying the prompt, no provider
+  request follows, `timers()` is empty, and the stopped session reads back
+  with two turns. When not advertised, the timer options must fail with
+  `unsupported_protocol`.
+- **Approve, when advertised:** in a supervised session the fixture scripts a
+  `camp_command` call. It waits in `pendingApprovals()` with its scripted call
+  ID and arguments and no further provider request. After `respondApproval`
+  approves it, the turn finishes, the provider receives the tool result, and
+  nothing is left pending.
+- **Cancel, when advertised:** the fixture holds the turn's provider request
+  open. `turn.cancel()` reports `TURN_CANCELLED`, `wait` fails with
+  `canceled`, and `state` reports the turn cancelled.
 - **Daemon unavailable:** after it stops its own daemon, provider discovery
   must return a typed `daemon_unavailable` and a run must fail typed, without
   automatic daemon startup or another provider request.
@@ -75,6 +96,10 @@ and the installed executable's version must match that receipt. A mismatch
 fails instead of silently certifying another release. Record
 `installed-release.json` and `sdk-report.json` together to tie installation
 provenance to behavior.
+
+The fixture answers with the fixed text by default; a step can script a tool
+call with a fresh call ID, or hold a request open until the check releases
+it. Every scripted step must be used.
 
 This proves orchestration against the public daemon with a loopback provider.
 It does not prove external model quality, live event fidelity or tools-off
