@@ -1,5 +1,42 @@
 # Integration evidence
 
+## Obey 0.13.0 with timers, approve and cancel, 2026-12-10
+
+Clean SDK candidate `4749914668e75b98c514884e4154cb77bfa6300c` passed
+`just test installed` on Linux arm64 (Docker on macOS), with Node.js v24.22.2.
+The packed tarball's SHA-256 was
+`4adb033100c1a6d572b2d6d8608adf7deaaf125581f9b6c608c40f3bf0bec59b`, and the
+consumer's four self-tests passed.
+
+| Component | Version         | Provenance            |
+| --------- | --------------- | --------------------- |
+| Festival  | 0.3.43          | bootstrap: latest     |
+| camp      | v0.22.0         | commit `25d1bd061394` |
+| Obey      | 0.13.0 (stable) | commit `72756a38`     |
+
+Obey came from verified `official-obey`, marketplace commit
+`84151d79cfeb15a3d88f3a1367c5a1538743c5c8`, executable SHA-256
+`21f233ece4ad242bf56e78aa358c9714d2eb7499b0a05419a28d7d612ce88549`.
+
+- **Capabilities and status.** The doctor document advertised 14 protocols,
+  including session timers v1 and v2. `status()` reported 17 daemon features
+  and version `0.13.0`, read from `daemon_version`.
+- **Discovery, one-shot and persistent.** As in the run below: protocol v2 for
+  `runPrompt`, and create, send, wait, same-key deduplication, state and stop.
+- **Session timers.** The model's 10 minute timer was listed identically by
+  two clients, cancelled, and a second cancel failed with `not_found`. The 2
+  second prompt timer arrived as `timer_fired` 2.1 seconds after it was set,
+  with no turn and the prompt intact; no provider request followed and the
+  stopped session read back with two turns.
+- **Approve.** `call_fixture_3` for `camp_command` waited in
+  `pendingApprovals()`, was approved, and the tool result reached the provider.
+- **Cancel.** The held turn reported `TURN_CANCELLED`, `wait` failed with
+  `canceled`, and `state` read `TURN_CANCELLED`.
+- **Daemon unavailable.** Typed `daemon_unavailable`, no automatic start.
+
+The provider fixture served 9 chat requests in total, every scripted step was
+used, and no credentials or paid inference were involved.
+
 ## Obey 0.13.0 installed-release verification
 
 Clean SDK candidate `d475db88e241bba6592c86009db3cf1c73d624c8` passed
@@ -48,6 +85,9 @@ check, which is reused unchanged (`scripts/installed/verify-install.py`,
 
 Assertions:
 
+- **Capabilities and status:** a valid doctor document, and `status()`
+  reports the daemon features with a non-empty version that matches
+  `obey version`.
 - **Discovery:** metadata-only provider inventory with zero endpoint
   requests; selected model IDs with unknown capabilities preserved; exactly
   one fetch for an explicit refresh; structured preflight; tools-off and live
@@ -60,6 +100,24 @@ Assertions:
   `wait`, same-key deduplication, `state` and an explicit `stop`. Otherwise
   the check requires a typed `unsupported_protocol` refusal, identical session
   sets before and after, and no additional provider request.
+- **Session timers, when `session_timers` v2 is advertised:** a session
+  created with `timerOwner` and `timerPromptsToClient`. The fixture scripts
+  the model's `timer` tool to set a 10 minute timer; `timers()` lists it, and
+  a second client lists the same timers. `cancelTimer` returns it, `timers()`
+  is then empty, and cancelling it again fails with `not_found`. With `attach`
+  open past its marker, the model sets a 2 second timer with a prompt; a
+  `timer_fired` event with no turn arrives carrying the prompt, no provider
+  request follows, `timers()` is empty, and the stopped session reads back
+  with two turns. When not advertised, the timer options must fail with
+  `unsupported_protocol`.
+- **Approve, when advertised:** in a supervised session the fixture scripts a
+  `camp_command` call. It waits in `pendingApprovals()` with its scripted call
+  ID and arguments and no further provider request. After `respondApproval`
+  approves it, the turn finishes, the provider receives the tool result, and
+  nothing is left pending.
+- **Cancel, when advertised:** the fixture holds the turn's provider request
+  open. `turn.cancel()` reports `TURN_CANCELLED`, `wait` fails with
+  `canceled`, and `state` reports the turn cancelled.
 - **Daemon unavailable:** after it stops its own daemon, provider discovery
   must return a typed `daemon_unavailable` and a run must fail typed, without
   automatic daemon startup or another provider request.
@@ -75,6 +133,10 @@ and the installed executable's version must match that receipt. A mismatch
 fails instead of silently certifying another release. Record
 `installed-release.json` and `sdk-report.json` together to tie installation
 provenance to behavior.
+
+The fixture answers with the fixed text by default; a step can script a tool
+call with a fresh call ID, or hold a request open until the check releases
+it. Every scripted step must be used.
 
 This proves orchestration against the public daemon with a loopback provider.
 It does not prove external model quality, live event fidelity or tools-off

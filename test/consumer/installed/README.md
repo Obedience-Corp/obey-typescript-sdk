@@ -27,6 +27,10 @@ What it checks:
 - **Persistent execution:** create, send, wait, same-key deduplication, state
   and stop when the release advertises it; a typed refusal with no mutation
   otherwise. It never treats an absent capability as success.
+- **Session timers:** list on two clients, cancel, `not_found`, and a 2 second
+  prompt timer delivered to the client as a `timer_fired` event.
+- **Approve:** a supervised tool call approved through `respondApproval`.
+- **Cancel:** a held turn cancelled through `turn.cancel`.
 - **Daemon unavailable:** after its own daemon stops, discovery and runs fail
   with a typed error and the daemon is not started automatically.
 

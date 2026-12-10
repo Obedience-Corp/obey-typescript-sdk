@@ -25,6 +25,7 @@ if [ "$(ls node_modules | grep -v '^\.')" != "@obedience-corp" ] || [ "$(ls node
  echo "unexpected consumer dependencies: $(ls -A node_modules)" >&2
  exit 1
 fi
+cmp /sdk/LICENSE node_modules/@obedience-corp/obey-sdk/LICENSE || { echo 'installed SDK lacks the source LICENSE' >&2; exit 1; }
 mkdir -p node_modules/@types
 ln -s "$src/node_modules/@types/node" node_modules/@types/node
 ln -s "$src/node_modules/undici-types" node_modules/undici-types

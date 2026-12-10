@@ -13,8 +13,8 @@ import { Decoder } from "./core/decoder.ts";
 import { decodeEnvelope, type Envelope } from "./core/envelope.ts";
 import { isValidated, ObeyError, type ObeyErrorInit, withFields } from "./core/errors.ts";
 import { isObject, own } from "./core/json.ts";
-import { decodeAcceptance } from "./core/payload.ts";
-import { utf8Length } from "./core/text.ts";
+import { decodeAcceptance, decodeCancelledTimer, decodeTimers } from "./core/payload.ts";
+import { goTrimSpace, utf8Length } from "./core/text.ts";
 import { decodeTranscriptPage, type Located, rawOf } from "./core/transcript.ts";
 import { decodeTurn, decodeTurnState, waitDisposition } from "./core/turn.ts";
 import type {
@@ -24,6 +24,7 @@ import type {
   Diagnostic,
   Result,
   SessionRef,
+  Timer,
   TranscriptPage,
   TurnRef,
   TurnState,
@@ -494,6 +495,63 @@ export class Session {
     } catch (error) {
       throw scopeError(error, scope, "session.approvals");
     }
+  }
+
+  /**
+   * Pending timers the session's model set, soonest first. Sessions created with the same
+   * `timerOwner` share them. Needs an Obey that reports the session_timers protocol.
+   */
+  async timers(options?: CallOptions): Promise<Timer[]> {
+    const text = await this.#timerRead(
+      "session.timers",
+      ["session", "timers", `id:${this.ref.sessionId}`],
+      options,
+    );
+    try {
+      return decodeTimers(text);
+    } catch (error) {
+      throw scopeError(error, this.ref, "session.timers");
+    }
+  }
+
+  /** Cancels the pending timer numbered `timerId` and returns it; an unknown number is not_found. */
+  async cancelTimer(timerId: string, options?: CallOptions): Promise<Timer> {
+    const id = typeof timerId === "string" ? goTrimSpace(timerId) : "";
+    if (id === "" || id.includes("\u0000") || id.includes("\n")) {
+      signalOf(options, "session.cancel_timer");
+      throw scopedError("invalid_input", "session.cancel_timer", this.ref, "timer ID is required");
+    }
+    const text = await this.#timerRead(
+      "session.cancel_timer",
+      ["session", "cancel-timer", `id:${this.ref.sessionId}`, id],
+      options,
+    );
+    try {
+      return decodeCancelledTimer(text);
+    } catch (error) {
+      throw scopeError(error, this.ref, "session.cancel_timer");
+    }
+  }
+
+  /** Go Session.timerRead: open client, exact ref, session_timers v1, then a machine read. */
+  async #timerRead(
+    operation: string,
+    args: string[],
+    options: CallOptions | undefined,
+  ): Promise<string> {
+    const signal = signalOf(options, operation);
+    this.#ops.checkOpen();
+    const scope: Scope = this.ref;
+    const problem = sessionRefProblem(this.ref);
+    if (problem !== undefined) {
+      throw scopedError("invalid_input", operation, scope, problem);
+    }
+    try {
+      await this.#ops.requireProtocol("session_timers", "obey.session.timers", 1, signal);
+    } catch (error) {
+      throw scopeError(error, scope);
+    }
+    return this.#ops.readJSON(args, operation, scope, signal);
   }
 
   /**

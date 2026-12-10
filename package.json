@@ -2,6 +2,7 @@
   "name": "@obedience-corp/obey-sdk",
   "version": "0.0.0",
   "private": true,
+  "license": "Apache-2.0",
   "description": "TypeScript SDK for the Obey daemon, driven through the installed obey CLI",
   "type": "module",
   "exports": {

@@ -12,7 +12,7 @@ import {
   optNumberInt,
   str,
 } from "./fields.ts";
-import { isObject, type JsonObject, own } from "./json.ts";
+import { isObject, type JsonObject, own, parseJson } from "./json.ts";
 import { at, type Located, rawOf, transcriptEntry } from "./transcript.ts";
 import { canonicalTurnStatus } from "./turn.ts";
 import type {
@@ -24,6 +24,7 @@ import type {
   EventKind,
   ObeyEvent,
   SessionRef,
+  Timer,
   TimerFired,
   Usage,
 } from "./types.ts";
@@ -268,6 +269,51 @@ export function timerFiredProjection(node: Located): TimerFired {
     repeatsLeft: safeNumber("repeats_left", w.repeatsLeft),
     prompt: nonEmpty(w.prompt),
   });
+}
+
+/** Go decodeTimer: one localv1.SessionTimer in protojson; int64 fields may be strings. */
+export function timerProjection(node: Located): Timer {
+  const w = payloadObject(node, (v) => ({
+    id: str(v, "timer_id"),
+    label: str(v, "label"),
+    dueAt: str(v, "due_at"),
+    lengthMs: flexibleInt(v, "length_ms", "int64"),
+    hasPrompt: bool(v, "has_prompt"),
+    everyMs: flexibleInt(v, "every_ms", "int64"),
+    repeatsLeft: numberInt(v, "repeats_left", "int64"),
+  }));
+  if (w.id === "") {
+    throw payloadError("timer lacks its ID");
+  }
+  if (!validTimestamp(w.dueAt)) {
+    throw payloadError("timer due time is not RFC 3339");
+  }
+  return deepFreeze({
+    timerId: w.id,
+    label: w.label,
+    dueAt: w.dueAt,
+    lengthMs: safeNumber("length_ms", w.lengthMs),
+    hasPrompt: w.hasPrompt,
+    everyMs: safeNumber("every_ms", w.everyMs),
+    repeatsLeft: safeNumber("repeats_left", w.repeatsLeft),
+    raw: rawOf(node),
+  });
+}
+
+/** `obey session timers --json`: `{"timers": [...]}`, soonest first (Go Session.Timers). */
+export function decodeTimers(text: string): Timer[] {
+  const root: Located = { value: parseJson(text), text, path: [] };
+  if (root.value === null) {
+    return [];
+  }
+  const list = payloadObject(root, (v) => arr(v, "timers"));
+  return list.map((_, i) => timerProjection(at(at(root, "timers"), i)));
+}
+
+/** `obey session cancel-timer --json`: `{"timer": {...}}` (Go Session.CancelTimer). */
+export function decodeCancelledTimer(text: string): Timer {
+  const root: Located = { value: parseJson(text), text, path: [] };
+  return timerProjection(at(root, "timer"));
 }
 
 export function approvalProjection(node: Located, scope: SessionRef): Approval {

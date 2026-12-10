@@ -4,13 +4,13 @@ Run agent work through the Obey daemon from Node.js: one-shot prompts, streamed
 activity, and durable sessions that keep running after your process exits.
 
 > **Status: pre-release, in development.** The package is not published to npm
-> and the API may change before 1.0. Today `ObeyClient` has the 0.1 and 0.2
-> surfaces: one-shot runs, capabilities, discovery, and durable sessions,
-> turns, approvals, controls and observation. They are tested against a fake
-> `obey` executable, and discovery, one-shot runs and the persistent
-> create/send/wait/stop path have passed against stable Obey 0.13.0 installed
-> by released Festival ([evidence](docs/integration-evidence.md)). Session
-> timers are planned for 0.3. See [API overview](#api-overview).
+> and the API may change before 1.0. Today `ObeyClient` has the 0.1, 0.2 and
+> 0.3 surfaces: one-shot runs, capabilities, discovery, durable sessions,
+> turns, approvals, controls, observation and session timers. They are tested
+> against a fake `obey` executable, and discovery, one-shot runs, the
+> persistent create/send/wait/stop path, timers, approve and cancel have passed
+> against stable Obey 0.13.0 installed by released Festival
+> ([evidence](docs/integration-evidence.md)). See [API overview](#api-overview).
 
 ## What Obey is
 
@@ -194,7 +194,7 @@ await session.respondApproval({
 | Read history and activity  | `session.transcript`, `session.attach`, `client.observe`                    | 0.2     | Implemented |
 | Handle approvals           | `session.pendingApprovals`, `session.respondApproval`                       | 0.2     | Implemented |
 | Control work explicitly    | `turn.cancel`, `session.stop`                                               | 0.2     | Implemented |
-| Session timers             | `timerOwner`, `session.timers`, `session.cancelTimer`, `timer_fired` events | 0.3     | Planned     |
+| Session timers             | `timerOwner`, `session.timers`, `session.cancelTimer`, `timer_fired` events | 0.3     | Implemented |
 
 `preflight` is a snapshot, not a reservation: `ready` means every reported
 check is ready, `hasFailures` means some check is explicitly unavailable or
@@ -272,15 +272,15 @@ installed Obey cannot serve rejects with `unsupported_protocol` or
 | Obey                         | Supported                                                                                      |
 | ---------------------------- | ---------------------------------------------------------------------------------------------- |
 | 0.12.0 and later             | Everything in 0.1 and 0.2: one-shot prompts with live events, discovery, sessions and controls |
-| Advertising `session_timers` | Session timers. No public release advertises it yet                                            |
+| Advertising `session_timers` | Session timers: v1 for `timerOwner`, v2 for `timerPromptsToClient`; 0.13.0 advertises both     |
 
 Platforms at first release: Linux is supported, macOS after a native lifecycle
 run, and Windows may load and run one-shot prompts but graceful shutdown is
 unsupported.
 
 Behavior follows the [Obey Go SDK](https://github.com/Obedience-Corp/obey-go-sdk),
-whose conformance corpus is vendored in `test/conformance/`. A Python SDK,
-`obey-sdk`, is planned against the same contract. Text that is not valid UTF-8
+whose conformance corpus is vendored in `test/conformance/`. The Python SDK,
+`obey-sdk`, follows the same contract. Text that is not valid UTF-8
 is decoded as Go decodes it: each invalid byte becomes U+FFFD.
 
 ## Development
@@ -302,3 +302,8 @@ just test installed     # packed SDK against stable Obey installed by released F
 commit is in `test/conformance/source.json`. Do not edit fixtures by hand:
 `just conformance check` fails on any changed, missing or extra file. See
 [docs/compatibility.md](docs/compatibility.md) for the fixture coverage.
+
+## License
+
+[Apache License 2.0](LICENSE). The license covers this SDK; the Obey daemon is
+distributed separately under its own terms.
