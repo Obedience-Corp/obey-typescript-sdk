@@ -1,6 +1,10 @@
 import type { Diagnostic, ProtocolVersion, Result, SessionRef } from "./types.ts";
 
-/** Stable SDK error codes shared with obey-go-sdk. Daemon and CLI codes pass through. */
+/**
+ * Stable SDK error codes shared with obey-go-sdk. The last five are emitted by the Go SDK's
+ * decoder and wait logic though not listed in the shared design. Daemon and CLI codes pass
+ * through unchanged.
+ */
 export type KnownObeyErrorCode =
   | "binary_not_found"
   | "canceled"
@@ -17,7 +21,12 @@ export type KnownObeyErrorCode =
   | "stream_misuse"
   | "timeout"
   | "unsupported_capability"
-  | "unsupported_protocol";
+  | "unsupported_protocol"
+  | "incomplete_stream"
+  | "approval_required"
+  | "unexpected_queue"
+  | "recovery_required"
+  | "result_unavailable";
 
 export type ObeyErrorCode = KnownObeyErrorCode | (string & {});
 

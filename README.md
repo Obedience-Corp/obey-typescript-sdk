@@ -29,12 +29,17 @@ turns, matching the Go SDK.
 
 ## Integers
 
-Integer fields that are 64-bit on the wire (token counts, sequences, cursors,
-versions, cost ticks) are `bigint`; 32-bit fields are `number`. Integer fields
-are validated against their original JSON text and are never rounded. A
-fraction or exponent is a `protocol_error`. Raw fields hold the exact text the
-CLI wrote. `JSON.stringify` throws on `bigint`; use `toJSONSafe(value)`, which
-renders them as decimal strings.
+Integer fields are validated against their original JSON text and are never
+rounded; a fraction or exponent is a `protocol_error`. Raw fields hold the
+exact text the CLI wrote. Fields that are 64-bit on the wire (token counts,
+cost ticks, sequences, cursors, turn and snapshot versions, drop counts) are
+`bigint`. Fields that are 32-bit on the wire (queue positions, daemon codes),
+protocol and report versions, and millisecond durations are `number`; a value
+outside the safe-integer range there is a `protocol_error`. This typing is
+pending owner confirmation and may change before 0.1.
+
+`JSON.stringify` throws on `bigint`; `toJSONSafe(value)` renders them as
+decimal strings.
 
 ## Requirements
 

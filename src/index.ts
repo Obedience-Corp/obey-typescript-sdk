@@ -1,4 +1,4 @@
-export type { KnownObeyErrorCode, ObeyErrorCode, ObeyErrorInit } from "./core/errors.ts";
+export type { KnownObeyErrorCode, ObeyErrorCode } from "./core/errors.ts";
 export { isObeyError, ObeyError, toJSONSafe } from "./core/errors.ts";
 export type {
   Acceptance,
@@ -23,7 +23,6 @@ export type {
   ProtocolVersion,
   QueuedTurn,
   Result,
-  RunSettings,
   SessionOptions,
   SessionRef,
   StreamFidelity,

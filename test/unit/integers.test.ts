@@ -144,4 +144,5 @@ test("turn documents keep 64-bit versions and usage exact", () => {
   assert.equal(state.usage.costUsdTicks, -9223372036854775808n);
   assert.equal(state.usage.complete, false);
   assert.equal(state.raw, text);
+  assert.ok(Object.isFrozen(state) && Object.isFrozen(state.usage) && Object.isFrozen(state.ref));
 });

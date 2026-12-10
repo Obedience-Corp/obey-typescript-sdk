@@ -7,7 +7,7 @@ import {
   runArgs,
   validatePrompt,
 } from "../../src/core/argv.ts";
-import { decodeCapabilities, planRun } from "../../src/core/doctor.ts";
+import { decodeCapabilities, planRun, runNeedsDaemonStatus } from "../../src/core/doctor.ts";
 import { ProtocolFailure } from "../../src/core/failure.ts";
 
 function code(run: () => unknown): string | undefined {
@@ -198,7 +198,7 @@ test("run planning picks v2 only with an explicit camp, advertised v2 and daemon
     turn_identity: true,
     send_acceptance: true,
   };
-  const status = (features: Record<string, boolean>) => () => ({
+  const status = (features: Record<string, boolean>) => ({
     kind: "status" as const,
     status: { version: "", hostname: "", capabilitiesPresent: true, features, raw: "{}" },
   });
@@ -207,21 +207,15 @@ test("run planning picks v2 only with an explicit camp, advertised v2 and daemon
     requireAcceptance: true,
     fidelity: "live",
   });
-  let probed = false;
-  const plan = planRun(caps([1, 2]), {}, () => {
-    probed = true;
-    return { kind: "unsupported_protocol" };
-  });
-  assert.equal(plan.version, 1);
-  assert.equal(probed, false);
+  assert.equal(runNeedsDaemonStatus(caps([1, 2]), {}), false);
+  assert.equal(runNeedsDaemonStatus(caps([1]), { camp: "c" }), false);
+  assert.equal(runNeedsDaemonStatus(caps([1, 2]), { camp: "c" }), true);
+  assert.equal(planRun(caps([1, 2]), {}, status(live)).version, 1);
   assert.equal(
     planRun(caps([1, 2]), { camp: "c" }, status({ ...live, turn_identity: false })).version,
     1,
   );
-  assert.equal(
-    planRun(caps([1, 2]), { camp: "c" }, () => ({ kind: "unsupported_protocol" })).version,
-    1,
-  );
+  assert.equal(planRun(caps([1, 2]), { camp: "c" }, { kind: "unsupported_protocol" }).version, 1);
   assert.equal(
     code(() => planRun(caps([1]), { camp: "c", requireLiveEvents: true }, status(live))),
     "unsupported_capability",

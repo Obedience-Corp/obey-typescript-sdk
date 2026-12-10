@@ -2,7 +2,7 @@ import { ProtocolFailure } from "./failure.ts";
 import { arr, flexibleInt, obj, optBool, str } from "./fields.ts";
 import { isObject, type JsonValue, own, parseJson, rawAt } from "./json.ts";
 import type { SessionRef, TranscriptEntry, TranscriptPage } from "./types.ts";
-import { compact, nonEmpty, validTimestamp } from "./values.ts";
+import { compact, deepFreeze, nonEmpty, validTimestamp } from "./values.ts";
 
 export type Path = readonly (string | number)[];
 
@@ -156,5 +156,5 @@ export function transcriptPage(node: Located, ref: SessionRef): TranscriptPage {
 
 /** Decodes a standalone `obey session transcript --json` document. */
 export function decodeTranscriptPage(text: string, ref: SessionRef): TranscriptPage {
-  return transcriptPage({ value: parseJson(text), text, path: [] }, ref);
+  return deepFreeze(transcriptPage({ value: parseJson(text), text, path: [] }, ref));
 }

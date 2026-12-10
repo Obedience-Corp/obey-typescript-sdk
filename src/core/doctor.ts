@@ -124,28 +124,36 @@ export interface RunPlan {
   readonly fidelity: "live" | "final_only";
 }
 
+export interface RunPlanOptions {
+  readonly camp?: string;
+  readonly requireLiveEvents?: boolean;
+  readonly timerOwner?: string;
+  readonly timerPromptsToClient?: boolean;
+}
+
+/** True when run planning needs the daemon status read: run v2 advertised and a camp set. */
+export function runNeedsDaemonStatus(capabilities: Capabilities, options: RunPlanOptions): boolean {
+  return (
+    (options.camp ?? "") !== "" && supports(capabilities, "session_run", "obey.session.run", 2)
+  );
+}
+
 /**
  * Chooses run v1 (final-only) or v2 (live) exactly as Go StreamPrompt does. `daemon` is the
- * status read, or unsupported_protocol when `obey status` is not advertised; it is only
- * consulted when the CLI advertises run v2 and a camp is set. Throws ProtocolFailure with
- * unsupported_capability or unsupported_protocol before anything is spawned.
+ * status read, or unsupported_protocol when `obey status` is not advertised; pass it when
+ * runNeedsDaemonStatus is true. Throws ProtocolFailure with unsupported_capability or
+ * unsupported_protocol before anything is spawned.
  */
 export function planRun(
   capabilities: Capabilities,
-  options: {
-    camp?: string;
-    requireLiveEvents?: boolean;
-    timerOwner?: string;
-    timerPromptsToClient?: boolean;
-  },
-  daemon: () => DaemonProbe,
+  options: RunPlanOptions,
+  daemon?: DaemonProbe,
 ): RunPlan {
   let version: 1 | 2 = 1;
   let requireAcceptance = false;
-  if ((options.camp ?? "") !== "" && supports(capabilities, "session_run", "obey.session.run", 2)) {
-    const probe = daemon();
-    if (probe.kind === "status") {
-      const f = probe.status.features;
+  if (runNeedsDaemonStatus(capabilities, options) && daemon !== undefined) {
+    if (daemon.kind === "status") {
+      const f = daemon.status.features;
       if (f.chat_surfaces === true && f.durable_turns === true && f.turn_identity === true) {
         version = 2;
         requireAcceptance = f.send_acceptance === true;

@@ -38,6 +38,9 @@ test("completion keeps exact 64-bit values and the raw payload text", () => {
   assert.equal(e.completion?.usage.costIsPartial, false);
   assert.equal(e.durableSequence, 9007199254740993n);
   assert.equal(e.rawPayload, payload);
+  assert.ok(
+    Object.isFrozen(e) && Object.isFrozen(e.completion?.usage) && Object.isFrozen(e.session),
+  );
 });
 
 test("delta, tool call, tool result and approval project to their kinds", () => {

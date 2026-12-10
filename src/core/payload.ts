@@ -27,7 +27,7 @@ import type {
   TimerFired,
   Usage,
 } from "./types.ts";
-import { compact, nonEmpty, safeNumber, validTimestamp } from "./values.ts";
+import { compact, deepFreeze, nonEmpty, safeNumber, validTimestamp } from "./values.ts";
 
 /** Go time.Duration's millisecond ceiling: (2^63-1)/1e6, below Number.MAX_SAFE_INTEGER. */
 const MAX_DURATION_MS = (2n ** 63n - 1n) / 1_000_000n;
@@ -629,21 +629,23 @@ export function projectRecord(r: Envelope): ObeyEvent {
       }
       break;
   }
-  return compact({
-    ...e,
-    session: { ...e.session },
-    turnId: nonEmpty(e.turnId),
-    protocol: { name: r.protocol, version: r.version },
-    payloadType: nonEmpty(r.payloadType),
-    requestedSessionId: nonEmpty(r.requestedSessionId),
-    observedSessionId: nonEmpty(r.observedSessionId),
-    targetTurnId: nonEmpty(r.targetTurnId),
-    callId: nonEmpty(r.callId),
-    decisionIndeterminate: r.decisionIndeterminate,
-    outputSource: nonEmpty(r.outputSource),
-    outputFidelity: nonEmpty(r.outputFidelity),
-    highWaterSequence: r.highWaterSequence,
-    rawRecord: r.raw,
-    rawPayload: r.payload,
-  });
+  return deepFreeze(
+    compact({
+      ...e,
+      session: { ...e.session },
+      turnId: nonEmpty(e.turnId),
+      protocol: { name: r.protocol, version: r.version },
+      payloadType: nonEmpty(r.payloadType),
+      requestedSessionId: nonEmpty(r.requestedSessionId),
+      observedSessionId: nonEmpty(r.observedSessionId),
+      targetTurnId: nonEmpty(r.targetTurnId),
+      callId: nonEmpty(r.callId),
+      decisionIndeterminate: r.decisionIndeterminate,
+      outputSource: nonEmpty(r.outputSource),
+      outputFidelity: nonEmpty(r.outputFidelity),
+      highWaterSequence: r.highWaterSequence,
+      rawRecord: r.raw,
+      rawPayload: r.payload,
+    }),
+  );
 }

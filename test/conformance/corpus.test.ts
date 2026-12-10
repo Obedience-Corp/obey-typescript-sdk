@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Decoder, DEFAULT_BYTES } from "../../src/core/decoder.ts";
 import { decodeCapabilities, supports } from "../../src/core/doctor.ts";
-import { decodeEnvelope } from "../../src/core/envelope.ts";
+import { decodeEnvelope, parseEnvelope } from "../../src/core/envelope.ts";
 import { isObeyError, type ObeyError } from "../../src/core/errors.ts";
 import { ProtocolFailure } from "../../src/core/failure.ts";
 import { JsonNumber, parseJson, rawAt } from "../../src/core/json.ts";
 import { NdjsonSplitter } from "../../src/core/ndjson.ts";
+import { projectRecord } from "../../src/core/payload.ts";
 import { decodeReadError } from "../../src/core/readerror.ts";
 import { ResultBuilder } from "../../src/core/result.ts";
 import { decodeTurn, decodeTurnState, waitDisposition } from "../../src/core/turn.ts";
@@ -36,6 +37,98 @@ const SKIPPED: Readonly<Record<string, string>> = {
     "No stdout records, only stderr from a CLI without --errors-json. Classifying it is the " +
     "process layer's job; Go v0.3.0 asserts nothing for it either.",
 };
+
+/**
+ * Where each failing record stream fails and why, so a generic label like protocol_error
+ * cannot pass for an unrelated reason. Messages are Go's (internal/protocol/stream.go,
+ * record.go). "finish" means every record was accepted and end-of-stream validation failed.
+ */
+const FAILURE_POINTS: Readonly<Record<string, readonly [number | "finish", string]>> = {
+  "contradictory_identity.json": [2, "event identity mismatch"],
+  "duplicate_terminal.json": [4, "record after terminal"],
+  "trailing_record.json": [4, "record after terminal"],
+  "missing_terminal.json": ["finish", "terminal missing"],
+  "nonzero_completed.json": ["finish", "completed terminal with nonzero exit"],
+  "unknown_protocol_version.json": [2, "unexpected protocol or version"],
+  "unknown_terminal_status.json": [3, "unknown terminal status"],
+  "send_wait_wrong_attempt.json": [2, "retained entry scope/attempt mismatch"],
+  "attach_unexpected_eof.json": ["finish", "open observation ended unexpectedly"],
+  "create_indeterminate.json": ["finish", "creation terminal missing"],
+};
+
+/**
+ * Payload projection (Go projectRecord) of each record of the non-run record fixtures.
+ * Go's send, create and control paths do not project; attach and observe do, after their
+ * own stream scope checks. A "throws" entry is the projection's own verdict, recorded so a
+ * change in it is visible: the attach fixtures omit campaign_id on the backfill and marker
+ * envelopes, so the session scope is incomplete and the scoped transcript and pending
+ * approval checks reject them; send_wait_completed's first receipt has no envelope turn_id.
+ */
+const PROJECTIONS: Readonly<Record<string, readonly string[]>> = {
+  "approval_expired.json": ["error", "terminal"],
+  "approval_resolved.json": ["error", "terminal"],
+  "approve_success.json": ["unknown", "terminal"],
+  "attach_backfill_marker_live_detach.json": [
+    "throws scope_mismatch",
+    "throws protocol_error",
+    "message_delta",
+    "terminal",
+  ],
+  "attach_successor.json": [
+    "throws scope_mismatch",
+    "throws protocol_error",
+    "message_delta",
+    "terminal",
+  ],
+  "attach_unexpected_eof.json": ["throws scope_mismatch", "throws protocol_error", "message_delta"],
+  "cancel_completed_idempotent.json": ["unknown", "terminal"],
+  "cancel_success.json": ["unknown", "terminal"],
+  "create_indeterminate.json": ["session_created"],
+  "create_success.json": ["session_created", "terminal"],
+  "observe_drop.json": ["drop", "terminal"],
+  "observe_finite.json": ["activity", "terminal"],
+  "scope_mismatch.json": ["error", "terminal"],
+  "send_deduped.json": ["receipt", "terminal"],
+  "send_empty_dedup_stream.json": [],
+  "send_immediate.json": ["receipt", "terminal"],
+  "send_indeterminate.json": ["error", "terminal"],
+  "send_queued.json": ["receipt", "terminal"],
+  "send_rejected.json": ["error", "terminal"],
+  "send_undelivered.json": ["unknown", "error", "terminal"],
+  "send_wait_completed.json": ["throws protocol_error", "completion", "terminal"],
+  "send_wait_persisted_result.json": ["receipt", "unknown", "unknown", "terminal"],
+  "send_wait_wrong_attempt.json": ["receipt", "unknown", "unknown", "terminal"],
+  "stale_call.json": ["error", "terminal"],
+  "status_success.json": ["unknown", "terminal"],
+  "stop_success.json": ["unknown", "terminal"],
+};
+
+function projections(f: Fixture): string[] {
+  return f.records.map((record) => {
+    try {
+      return projectRecord(parseEnvelope(record)).kind;
+    } catch (error) {
+      return `throws ${codeOf(error)}`;
+    }
+  });
+}
+
+function failurePoint(f: Fixture, version: number): readonly [number | "finish", string] {
+  const decoder = new Decoder({ protocol: f.operation, version });
+  for (const [i, record] of f.records.entries()) {
+    try {
+      decoder.add(record);
+    } catch (error) {
+      return [i, (error as Error).message];
+    }
+  }
+  try {
+    decoder.finish(f.exitCode);
+  } catch (error) {
+    return ["finish", (error as Error).message];
+  }
+  return ["finish", "no failure"];
+}
 
 const SUCCESS = new Set(["success", "success_with_cleanup_warning", "accepted"]);
 const DETACHED = new Set(["detached", "detached_with_drop"]);
@@ -256,6 +349,11 @@ for (const file of manifestFiles()) {
           extraRunChecks[file]?.(built, f);
         } else {
           assertLabel(f, decodeOnly(f).error);
+          assert.deepEqual(projections(f), PROJECTIONS[file], "projection table");
+        }
+        const point = FAILURE_POINTS[file];
+        if (point !== undefined) {
+          assert.deepEqual(failurePoint(f, runVersion(f) === 2 && f.operation === "obey.session.run" ? 2 : 1), point);
         }
         break;
       }
@@ -265,6 +363,13 @@ for (const file of manifestFiles()) {
     asserted.add(file);
   });
 }
+
+test("the projection and failure tables name only corpus fixtures", () => {
+  const files = new Set(manifestFiles());
+  for (const name of [...Object.keys(PROJECTIONS), ...Object.keys(FAILURE_POINTS)]) {
+    assert.ok(files.has(name), name);
+  }
+});
 
 test("every fixture is asserted or explicitly skipped", () => {
   const files = fixtureFiles();

@@ -1,7 +1,7 @@
 import { ProtocolFailure } from "./failure.ts";
 import { numberInt, optNumberInt, str } from "./fields.ts";
 import { isObject, parseJson, rawAt } from "./json.ts";
-import { compact, nonEmpty } from "./values.ts";
+import { compact, deepFreeze, nonEmpty } from "./values.ts";
 
 /** A versioned machine read error (`obey.machine.error` v1) from `--errors-json` reads. */
 export interface ReadError {
@@ -54,5 +54,5 @@ export function decodeReadError(text: string, operation: string): ReadError {
     throw new ProtocolFailure("protocol_error", "invalid machine read error");
   }
   const { schema: _schema, version: _version, ...error } = r;
-  return Object.freeze(error);
+  return deepFreeze(error);
 }

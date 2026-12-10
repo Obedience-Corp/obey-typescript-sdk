@@ -2,7 +2,7 @@ import { ProtocolFailure } from "./failure.ts";
 import { numberInt, obj, optBool, optNumberInt, str } from "./fields.ts";
 import { isObject, type JsonObject, own, parseJson } from "./json.ts";
 import type { TurnRef, TurnState, TurnStatus, Usage } from "./types.ts";
-import { compact, nonEmpty } from "./values.ts";
+import { compact, deepFreeze, nonEmpty } from "./values.ts";
 
 const MAX_DURATION_MS = (2n ** 63n - 1n) / 1_000_000n;
 
@@ -121,7 +121,7 @@ export function decodeTurn(text: string): TurnDocument {
   ) {
     throw new ProtocolFailure("protocol_error", "invalid turn document");
   }
-  return doc;
+  return deepFreeze(doc);
 }
 
 function numericUsage(usage: JsonObject | undefined, durationMs: bigint): Usage {
@@ -162,22 +162,24 @@ export function decodeTurnState(text: string, ref: TurnRef): TurnState {
     throw new ProtocolFailure("scope_mismatch", "latest attempt belongs to another turn");
   }
   const status = canonicalTurnStatus(doc.status);
-  return compact({
-    ref,
-    status,
-    version: doc.version,
-    queuePosition: doc.queuePosition,
-    requestedProvider: nonEmpty(doc.requestedProvider),
-    requestedModel: nonEmpty(doc.requestedModel),
-    requestedMode: nonEmpty(doc.requestedMode),
-    latestAttemptId: attempt === undefined ? undefined : nonEmpty(attempt.id),
-    recoveryRequired: status === "TURN_RECOVERY_REQUIRED",
-    recoveryReason: doc.recoveryReason === undefined ? undefined : nonEmpty(doc.recoveryReason),
-    usage: numericUsage(doc.usage, doc.durationMs),
-    errorCode: nonEmpty(doc.errorCode),
-    errorMessage: nonEmpty(doc.errorMessage),
-    raw: text,
-  });
+  return deepFreeze(
+    compact({
+      ref,
+      status,
+      version: doc.version,
+      queuePosition: doc.queuePosition,
+      requestedProvider: nonEmpty(doc.requestedProvider),
+      requestedModel: nonEmpty(doc.requestedModel),
+      requestedMode: nonEmpty(doc.requestedMode),
+      latestAttemptId: attempt === undefined ? undefined : nonEmpty(attempt.id),
+      recoveryRequired: status === "TURN_RECOVERY_REQUIRED",
+      recoveryReason: doc.recoveryReason === undefined ? undefined : nonEmpty(doc.recoveryReason),
+      usage: numericUsage(doc.usage, doc.durationMs),
+      errorCode: nonEmpty(doc.errorCode),
+      errorMessage: nonEmpty(doc.errorMessage),
+      raw: text,
+    }),
+  );
 }
 
 export type WaitDisposition =
