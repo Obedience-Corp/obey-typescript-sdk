@@ -135,6 +135,12 @@ export interface DecoderOptions {
   readonly version: number;
   readonly requireAcceptance?: boolean;
   readonly maxDiagnosticBytes?: number;
+  /** Expected scope (Go Decoder fields); empty values are learned from the first record. */
+  readonly campId?: string;
+  readonly sessionId?: string;
+  readonly turnId?: string;
+  readonly idempotencyKey?: string;
+  readonly clientRef?: string;
 }
 
 /**
@@ -153,6 +159,11 @@ export class Decoder {
     this.version = options.version;
     this.requireAcceptance = options.requireAcceptance ?? false;
     this.maxDiagnosticBytes = options.maxDiagnosticBytes ?? 0;
+    this.#s.campId = options.campId ?? "";
+    this.#s.sessionId = options.sessionId ?? "";
+    this.#s.turnId = options.turnId ?? "";
+    this.#s.idempotencyKey = options.idempotencyKey ?? "";
+    this.#s.clientRef = options.clientRef ?? "";
   }
 
   get sessionId(): string {
