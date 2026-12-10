@@ -116,6 +116,8 @@ export class ChildHandle implements RecordSource {
   #finished = false;
   #pending: string[] = [];
   #queued = 0;
+  /** Records read past a full queue before cancel; Go's reader holds these blocked on send. */
+  #held: string[] = [];
   #paused = false;
   #cancel: CancelCause | undefined;
   #discarding = false;
@@ -188,7 +190,7 @@ export class ChildHandle implements RecordSource {
 
   /** Records buffered in memory now, for backpressure checks. */
   get bufferedRecords(): number {
-    return this.#pending.length;
+    return this.#pending.length + this.#held.length;
   }
 
   get stdoutPaused(): boolean {
@@ -246,6 +248,13 @@ export class ChildHandle implements RecordSource {
       return;
     }
     this.#cancel = cause;
+    const held = this.#held;
+    this.#held = [];
+    for (const record of held) {
+      if (!this.#spool(record)) {
+        break;
+      }
+    }
     this.#resume();
     if (this.#graceful && this.#spawned) {
       this.#child.kill("SIGTERM");
@@ -281,7 +290,20 @@ export class ChildHandle implements RecordSource {
     if (this.#queued > 0) {
       this.#queued--;
     }
-    if (this.#paused && this.#cancel === undefined && this.#queued < this.#limits.eventQueueSize) {
+    while (
+      this.#held.length > 0 &&
+      this.#cancel === undefined &&
+      this.#queued < this.#limits.eventQueueSize
+    ) {
+      this.#pending.push(this.#held.shift() as string);
+      this.#queued++;
+    }
+    if (
+      this.#paused &&
+      this.#cancel === undefined &&
+      this.#held.length === 0 &&
+      this.#queued < this.#limits.eventQueueSize
+    ) {
       this.#resume();
     }
     return record;
@@ -353,14 +375,24 @@ export class ChildHandle implements RecordSource {
 
   #accept(record: string): boolean {
     if (this.#cancel === undefined) {
-      this.#pending.push(record);
-      this.#queued++;
+      if (this.#queued < this.#limits.eventQueueSize && this.#held.length === 0) {
+        this.#pending.push(record);
+        this.#queued++;
+      } else {
+        // One stdout chunk can hold many records; those past the queue wait here, outside it.
+        this.#held.push(record);
+      }
       if (this.#queued >= this.#limits.eventQueueSize && !this.#paused) {
         this.#paused = true;
         this.#child.stdout.pause();
       }
       return true;
     }
+    return this.#spool(record);
+  }
+
+  /** Go's shutdown spool: records read after cancel count against maxShutdownBytes. */
+  #spool(record: string): boolean {
     const bytes = utf8Length(record);
     const remaining = this.#limits.maxShutdownBytes - this.#shutdownBytes;
     if (remaining < SHUTDOWN_RECORD_OVERHEAD || bytes > remaining - SHUTDOWN_RECORD_OVERHEAD) {
