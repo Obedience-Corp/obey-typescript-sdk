@@ -1,4 +1,4 @@
-import type { Diagnostic, ProtocolVersion, Result, SessionRef } from "./types.ts";
+import type { Acceptance, Diagnostic, ProtocolVersion, Result, SessionRef } from "./types.ts";
 
 /**
  * Stable SDK error codes shared with obey-go-sdk. The last five are emitted by the Go SDK's
@@ -54,10 +54,14 @@ export interface ObeyErrorInit {
   /** Exact source text of the record's details value. */
   readonly details?: string;
   readonly partial?: Result;
+  /** The validated receipt of a send that failed after acceptance (Go returns it with the turn). */
+  readonly acceptance?: Acceptance;
   readonly rawRecord?: string;
 }
 
 const BRAND = Symbol.for("@obedience-corp/obey-sdk/ObeyError");
+const INITS = new WeakMap<object, ObeyErrorInit>();
+const VALIDATED = new WeakSet<object>();
 
 /** The one error class the SDK rejects with, discriminated by `code`. */
 export class ObeyError extends Error {
@@ -81,6 +85,7 @@ export class ObeyError extends Error {
   readonly acceptanceIndeterminate: boolean;
   declare readonly details?: string;
   declare readonly partial?: Result;
+  declare readonly acceptance?: Acceptance;
   declare readonly rawRecord?: string;
 
   constructor(init: ObeyErrorInit) {
@@ -112,6 +117,7 @@ export class ObeyError extends Error {
       callId: init.callId,
       details: init.details,
       partial: init.partial,
+      acceptance: init.acceptance,
       rawRecord: init.rawRecord,
     };
     for (const [key, value] of Object.entries(optional)) {
@@ -120,8 +126,39 @@ export class ObeyError extends Error {
       }
     }
     Object.defineProperty(this, BRAND, { value: true });
+    INITS.set(this, { ...init });
     Object.freeze(this);
   }
+}
+
+/**
+ * A copy of `error` with `patch` applied; a key present with `undefined` clears the field. Keeps
+ * the mark of a validated CLI error record. Errors are frozen, so this is how Go's
+ * copy-and-modify becomes TypeScript.
+ */
+export type ErrorPatch = { readonly [K in keyof ObeyErrorInit]?: ObeyErrorInit[K] | undefined };
+
+export function withFields(error: ObeyError, patch: ErrorPatch): ObeyError {
+  const next = new ObeyError({ ...(INITS.get(error) as ObeyErrorInit), ...patch } as ObeyErrorInit);
+  if (VALIDATED.has(error)) {
+    VALIDATED.add(next);
+  }
+  return next;
+}
+
+/** The init an error was built from, for copying fields Go reads off an *Error. */
+export function initOf(error: ObeyError): ObeyErrorInit {
+  return INITS.get(error) as ObeyErrorInit;
+}
+
+/** Go Error.validatedCLIRecord: the error was decoded from a validated CLI error record. */
+export function markValidated(error: ObeyError): ObeyError {
+  VALIDATED.add(error);
+  return error;
+}
+
+export function isValidated(error: ObeyError): boolean {
+  return VALIDATED.has(error);
 }
 
 /** Recognizes ObeyError instances from any loaded copy of this package. */

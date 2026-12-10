@@ -13,3 +13,13 @@ conformance:
 [no-cd]
 process:
     bash scripts/test-container.sh process
+
+# Pack the tarball, install it offline into a fresh strict consumer and run the example, in Docker.
+[no-cd]
+consumer:
+    bash scripts/test-consumer.sh
+
+# Candidate SDK against stable Obey installed by released Festival, in a disposable non-root container.
+[no-cd]
+installed:
+    bash scripts/test-installed.sh

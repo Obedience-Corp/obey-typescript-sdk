@@ -1,5 +1,19 @@
 export type { CallOptions, ClientOptions, RunOptions } from "./client.ts";
 export { ObeyClient } from "./client.ts";
+export type {
+  CatalogMetadata,
+  CheckState,
+  DiscoveryDiagnostic,
+  KnownCheckState,
+  ModelCatalog,
+  ModelInfo,
+  PreflightRequest,
+  ProviderCatalog,
+  ProviderInfo,
+  Readiness,
+  ReadinessCheck,
+  ToolPolicy,
+} from "./core/discovery.ts";
 export type { KnownObeyErrorCode, ObeyErrorCode } from "./core/errors.ts";
 export { isObeyError, ObeyError, toJSONSafe } from "./core/errors.ts";
 export type {
@@ -39,4 +53,13 @@ export type {
   TurnStatus,
   Usage,
 } from "./core/types.ts";
+export type { EventStream, ObserveOptions } from "./events.ts";
+export type {
+  AttachOptions,
+  CancelResult,
+  SendOptions,
+  Session,
+  TranscriptOptions,
+  Turn,
+} from "./session.ts";
 export type { RunStream } from "./stream.ts";

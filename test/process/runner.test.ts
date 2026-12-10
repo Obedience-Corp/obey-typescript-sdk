@@ -213,6 +213,50 @@ for (const budget of [0, 512]) {
   });
 }
 
+const BURST = Array.from({ length: 20 }, (_, i) => `${i}:${"y".repeat(100)}\n`).join("");
+
+test("records arriving in one stdout chunk past a full queue are held, then delivered in order", async () => {
+  const { child } = await startFake(
+    { run: { chunksHex: [{ hex: Buffer.from(BURST).toString("hex") }] } },
+    { eventQueueSize: 1 },
+  );
+  const deadline = Date.now() + 3000;
+  while (child.bufferedRecords < 20 && Date.now() < deadline) {
+    await sleep(5);
+  }
+  assert.equal(child.bufferedRecords, 20);
+  assert.equal(child.stdoutPaused, true);
+  for (let i = 0; i < 20; i++) {
+    assert.ok((await child.next())?.startsWith(`${i}:`), `order ${i}`);
+  }
+  assert.equal(await child.next(), undefined);
+  assert.equal((await child.wait()).exitCode, 0);
+});
+
+test("records held past a full queue count against the shutdown budget on cancel", async () => {
+  const budget = 512;
+  const { child } = await startFake(
+    {
+      run: {
+        chunksHex: [{ hex: Buffer.from(BURST).toString("hex") }],
+        termLines: ["terminal"],
+      },
+    },
+    { eventQueueSize: 1, maxShutdownBytes: budget, shutdownGraceMs: 3000 },
+  );
+  const deadline = Date.now() + 3000;
+  while (child.bufferedRecords < 20 && Date.now() < deadline) {
+    await sleep(5);
+  }
+  assert.equal(child.bufferedRecords, 20);
+  await child.close();
+  const out = await child.wait();
+  assert.equal(out.outputLimit, true);
+  const records = await drainAll(child);
+  assert.ok(records[0]?.startsWith("0:"));
+  assert.ok(records.length <= 1 + budget / 64, `drained ${records.length}`);
+});
+
 test("a child that exits before reading stdin is not an uncaught EPIPE", async () => {
   const uncaught: unknown[] = [];
   const onUncaught = (error: unknown) => uncaught.push(error);
