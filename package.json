@@ -1,0 +1,25 @@
+{
+  "name": "@obedience-corp/obey-sdk",
+  "version": "0.0.0",
+  "private": true,
+  "description": "TypeScript SDK for the Obey daemon, driven through the installed obey CLI",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "sideEffects": false,
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "@types/node": "24.19.4",
+    "typescript": "7.0.2"
+  }
+}
