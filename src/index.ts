@@ -53,4 +53,13 @@ export type {
   TurnStatus,
   Usage,
 } from "./core/types.ts";
+export type { EventStream, ObserveOptions } from "./events.ts";
+export type {
+  AttachOptions,
+  CancelResult,
+  SendOptions,
+  Session,
+  TranscriptOptions,
+  Turn,
+} from "./session.ts";
 export type { RunStream } from "./stream.ts";

@@ -6,6 +6,7 @@ import {
   validatePrompt,
   validateSessionOptions,
 } from "./core/argv.ts";
+import { sessionInfoIdentity } from "./core/control.ts";
 import { Decoder } from "./core/decoder.ts";
 import {
   decodeModelCatalog,
@@ -30,24 +31,51 @@ import {
   supports,
 } from "./core/doctor.ts";
 import type { Envelope } from "./core/envelope.ts";
-import { isObeyError, ObeyError } from "./core/errors.ts";
+import { isObeyError, markValidated, ObeyError } from "./core/errors.ts";
 import { ProtocolFailure } from "./core/failure.ts";
+import { str } from "./core/fields.ts";
+import { isObject, parseJson } from "./core/json.ts";
+import { decodeReadError, type ReadError } from "./core/readerror.ts";
 import { type ProcessOutcome, ResultBuilder } from "./core/result.ts";
 import { utf8Length } from "./core/text.ts";
 import type {
   Capabilities,
   DaemonStatus,
+  Diagnostic,
   Limits,
   Result,
   RunSettings,
   SessionOptions,
+  SessionRef,
+  TurnRef,
 } from "./core/types.ts";
 import { compact, nonEmpty } from "./core/values.ts";
+import { type EventStream, type ObserveOptions, startEventStream } from "./events.ts";
+import type { MachineCall, MachineRequest, Ops } from "./ops.ts";
+import {
+  abortError,
+  bounded,
+  type CallOptions,
+  invalid,
+  signalOf,
+  timing,
+  withSignal,
+} from "./options.ts";
 import { AttachmentError, validateSendFiles } from "./process/attachments.ts";
-import { abortCause } from "./process/cancel.ts";
 import { ExecutableError, executableIdentity, resolveExecutable } from "./process/executable.ts";
 import { normalizeLimits, type ProcessLimits } from "./process/limits.ts";
 import { type ChildHandle, Runner, StartFailure } from "./process/runner.ts";
+import {
+  causeFor,
+  fullUUID,
+  type Scope,
+  scopedError,
+  scopeError,
+  scopeFields,
+  sessionRefProblem,
+  turnRefProblem,
+} from "./scope.ts";
+import { Session, Turn } from "./session.ts";
 import { RunStream } from "./stream.ts";
 
 export interface ClientOptions {
@@ -61,10 +89,6 @@ export interface ClientOptions {
   readonly env?: Readonly<Record<string, string>>;
   readonly sessionDefaults?: SessionOptions;
   readonly limits?: Limits;
-}
-
-export interface CallOptions {
-  readonly signal?: AbortSignal;
 }
 
 export interface RunOptions extends SessionOptions {
@@ -102,17 +126,6 @@ function discoveryDecodeError(operation: string, text: string, cause: unknown): 
   );
 }
 
-/** Go joins context.DeadlineExceeded or context.Canceled into a CLI-reported timeout or cancel. */
-function machineErrorCause(code: string, message: string): Error {
-  if (code === "timeout") {
-    return new DOMException(message, "TimeoutError");
-  }
-  if (code === "canceled") {
-    return new DOMException(message, "AbortError");
-  }
-  return new Error(message);
-}
-
 function decodeDiscovery<T>(operation: string, text: string, decode: () => T): T {
   try {
     return decode();
@@ -121,8 +134,19 @@ function decodeDiscovery<T>(operation: string, text: string, decode: () => T): T
   }
 }
 
-/** Bounds for finite commands (Go unaryTimeout). Not exported from the package root. */
-export const timing = { unaryTimeoutMs: 30_000 };
+const NO_SCOPE: Scope = { campId: "", sessionId: "" };
+
+function scopeOf(ref: Partial<TurnRef>): Scope {
+  const text = (v: unknown) => (typeof v === "string" ? v : "");
+  return {
+    campId: text(ref.campId),
+    sessionId: text(ref.sessionId),
+    turnId: text(ref.turnId),
+    idempotencyKey: text(ref.idempotencyKey),
+    clientRef: text(ref.clientRef),
+  };
+}
+
 const RETAINED = new Set([
   "local.v1.PingResponse",
   "local.v1.RespondApprovalResponse",
@@ -138,10 +162,6 @@ interface Probe {
   waiters: number;
 }
 
-function invalid(operation: string, message: string, cause?: unknown): ObeyError {
-  return new ObeyError(compact({ code: "invalid_options", operation, message, cause }));
-}
-
 function fromFailure(operation: string, error: unknown, fallback = "protocol_error"): ObeyError {
   if (isObeyError(error)) {
     return error;
@@ -154,53 +174,6 @@ function fromFailure(operation: string, error: unknown, fallback = "protocol_err
       cause: error,
     }),
   );
-}
-
-function abortError(operation: string, signal: AbortSignal): ObeyError {
-  const cause = abortCause(signal);
-  return new ObeyError({ code: cause.abort, operation, cause: cause.reason });
-}
-
-function signalOf(options: CallOptions | undefined, operation: string): AbortSignal | undefined {
-  if (options === undefined) {
-    return undefined;
-  }
-  if (typeof options !== "object" || options === null) {
-    throw invalid(operation, "options must be an object");
-  }
-  const signal: unknown = options.signal;
-  if (signal === undefined) {
-    return undefined;
-  }
-  if (!(signal instanceof AbortSignal)) {
-    throw invalid(operation, "signal must be an AbortSignal");
-  }
-  if (signal.aborted) {
-    throw abortError(operation, signal);
-  }
-  return signal;
-}
-
-function withSignal(signal: AbortSignal | undefined): CallOptions {
-  return signal === undefined ? {} : { signal };
-}
-
-/** The caller's signal plus the SDK's own bound for finite commands; dispose clears both. */
-function bounded(signal: AbortSignal | undefined, ms: number) {
-  const controller = new AbortController();
-  const onAbort = () => controller.abort(signal?.reason);
-  signal?.addEventListener("abort", onAbort, { once: true });
-  const timer = setTimeout(
-    () => controller.abort(new DOMException(`command exceeded ${ms} ms`, "TimeoutError")),
-    ms,
-  );
-  return {
-    signal: controller.signal,
-    dispose: () => {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", onAbort);
-    },
-  };
 }
 
 function outcomeCause(out: ProcessOutcome): unknown {
@@ -242,11 +215,15 @@ function copyEnv(env: unknown): Readonly<Record<string, string>> | undefined {
  * executable synchronously and makes no daemon call. Calls may overlap; each spawns its own
  * child. `close()` ends this client's children and never signals the daemon.
  */
+export type { CallOptions } from "./options.ts";
+export { timing } from "./options.ts";
+
 export class ObeyClient implements AsyncDisposable {
   readonly #binary: string;
   readonly #camp: string | undefined;
   readonly #socket: string | undefined;
   readonly #cwd: string | undefined;
+  readonly #ops: Ops;
   readonly #env: Readonly<Record<string, string>> | undefined;
   readonly #defaults: SessionOptions;
   readonly #limits: ProcessLimits;
@@ -285,6 +262,32 @@ export class ObeyClient implements AsyncDisposable {
       throw fromFailure("construct", error, "invalid_options");
     }
     this.#runner = new Runner(binary, this.#limits);
+    this.#ops = Object.freeze({
+      limits: this.#limits,
+      cwd: this.#cwd,
+      camp: this.#camp,
+      defaultCamp: this.#defaults.camp,
+      checkOpen: () => this.#checkOpen(),
+      requireProtocol: (
+        key: string,
+        name: string,
+        version: number,
+        signal: AbortSignal | undefined,
+      ) => this.#requireProtocol(key, name, version, signal),
+      requireFeatures: (features: readonly string[], signal: AbortSignal | undefined) =>
+        this.#requireFeatures(features, signal),
+      readJSON: (
+        args: readonly string[],
+        operation: string,
+        ref: Scope,
+        signal: AbortSignal | undefined,
+      ) => this.#readJSON(args, operation, ref, signal),
+      machineCall: (request: MachineRequest, signal: AbortSignal | undefined) =>
+        this.#machineCall(request, signal),
+      start: (args: readonly string[], signal: AbortSignal) => this.#start(args, undefined, signal),
+      invocationError: (operation: string, out: ProcessOutcome) =>
+        this.#invocationError(operation, out),
+    });
   }
 
   /** A client for `obey` resolved on PATH. */
@@ -417,6 +420,249 @@ export class ObeyClient implements AsyncDisposable {
         requireLiveEvents,
       }),
     );
+  }
+
+  /**
+   * Creates a daemon-owned session (Go CreateSession). It outlives this client; only
+   * `session.stop()` ends it. If creation fails after the daemon assigned an ID, the
+   * rejection carries it in `session`.
+   */
+  async createSession(options?: SessionOptions & CallOptions): Promise<Session> {
+    const signal = signalOf(options, "session.create");
+    this.#checkOpen();
+    let opts: SessionOptions;
+    try {
+      validateSessionOptions(options);
+      opts = mergeSession(this.#defaults, options);
+    } catch (error) {
+      throw new ObeyError(
+        compact({
+          code: "invalid_input",
+          operation: "session.create",
+          message: error instanceof Error ? error.message : undefined,
+          cause: error,
+        }),
+      );
+    }
+    let camp = opts.camp ?? "";
+    if ((options?.camp ?? "") === "" && this.#camp !== undefined) {
+      camp = this.#camp;
+    }
+    const ref: Scope = { campId: camp, sessionId: "" };
+    if (
+      camp.trim() === "" ||
+      (opts.provider ?? "").trim() === "" ||
+      (opts.model ?? "").trim() === ""
+    ) {
+      throw scopedError(
+        "invalid_input",
+        "session.create",
+        ref,
+        "explicit camp/provider/model required",
+      );
+    }
+    try {
+      await this.#requireProtocol("session_create", "obey.session.create", 1, signal);
+      if ((opts.timerOwner ?? "") !== "") {
+        await this.#requireProtocol("session_timers", "obey.session.timers", 1, signal);
+      }
+      if (opts.timerPromptsToClient === true) {
+        await this.#requireProtocol("session_timers", "obey.session.timers", 2, signal);
+      }
+    } catch (error) {
+      throw scopeError(error, ref);
+    }
+    const args = [
+      "session",
+      "create",
+      "--campaign",
+      camp,
+      "--provider",
+      opts.provider as string,
+      "--model",
+      opts.model as string,
+      "--json",
+      "--protocol-version",
+      "1",
+    ];
+    for (const [flag, value] of [
+      ["--workdir", opts.workingDirectory],
+      ["--agent", opts.agent],
+      ["--agent-profile", opts.agentProfile],
+      ["--timer-owner", opts.timerOwner],
+      ["--mode", opts.mode],
+      ["--reasoning-effort", opts.reasoningEffort],
+      ["--festival", opts.festivalId],
+      ["--task", opts.taskId],
+    ] as const) {
+      if (value !== undefined && value !== "") {
+        args.push(flag, value);
+      }
+    }
+    if (opts.timerPromptsToClient === true) {
+      args.push("--timer-prompts-to-client");
+    }
+    if (opts.config !== undefined) {
+      args.push("--config", JSON.stringify(opts.config));
+    }
+    const call = await this.#machineCall(
+      { args, operation: "session.create", name: "obey.session.create", ref },
+      signal,
+    );
+    if (call.error !== undefined) {
+      throw call.error;
+    }
+    for (const record of call.records) {
+      if (record.type === "session_created") {
+        return new Session(this.#ops, { campId: record.campId, sessionId: record.sessionId });
+      }
+    }
+    throw scopedError(
+      "indeterminate_creation",
+      "session.create",
+      ref,
+      "creation succeeded without identity",
+    );
+  }
+
+  /** Opens an existing session after confirming its exact camp and ID (Go OpenSession). */
+  async openSession(ref: SessionRef, options?: CallOptions): Promise<Session> {
+    const signal = signalOf(options, "session.open");
+    this.#checkOpen();
+    const problem = sessionRefProblem(ref);
+    if (problem !== undefined) {
+      const scope = typeof ref === "object" && ref !== null ? scopeOf(ref) : NO_SCOPE;
+      throw scopedError("invalid_input", "session.open", scope, problem);
+    }
+    const scope: Scope = { campId: ref.campId, sessionId: ref.sessionId };
+    const text = await this.#readJSON(
+      ["session", "info", `id:${ref.sessionId}`],
+      "session.info",
+      scope,
+      signal,
+    );
+    let identity: SessionRef;
+    try {
+      identity = sessionInfoIdentity(text);
+    } catch (cause) {
+      throw scopedError("protocol_error", "session.open", scope, "invalid session info", { cause });
+    }
+    if (identity.sessionId !== ref.sessionId || identity.campId !== ref.campId) {
+      throw scopedError(
+        "scope_mismatch",
+        "session.open",
+        scope,
+        "returned session scope differs from requested identity",
+        {
+          rawRecord: text,
+        },
+      );
+    }
+    return new Session(this.#ops, scope);
+  }
+
+  /** Opens an existing turn after reading its state (Go OpenTurn). */
+  async openTurn(ref: TurnRef, options?: CallOptions): Promise<Turn> {
+    const signal = signalOf(options, "turn.open");
+    this.#checkOpen();
+    const problem = turnRefProblem(ref);
+    if (problem !== undefined) {
+      const scope = typeof ref === "object" && ref !== null ? scopeOf(ref) : NO_SCOPE;
+      throw scopedError("invalid_input", "turn.open", scope, problem);
+    }
+    const turn = new Turn(this.#ops, ref, undefined);
+    await turn.state(withSignal(signal));
+    return turn;
+  }
+
+  /**
+   * Observes a camp's activity (Go Observe): recent history, then live events with `follow`.
+   * The camp defaults to the client's camp, then the session defaults' camp.
+   */
+  async observe(options?: ObserveOptions): Promise<EventStream> {
+    const signal = signalOf(options, "observe");
+    this.#checkOpen();
+    const o: ObserveOptions = options ?? {};
+    for (const key of ["camp", "cursor"] as const) {
+      if (o[key] !== undefined && typeof o[key] !== "string") {
+        throw invalid("observe", `${key} must be a string`);
+      }
+    }
+    if (o.follow !== undefined && typeof o.follow !== "boolean") {
+      throw invalid("observe", "follow must be a boolean");
+    }
+    if (
+      o.tail !== undefined &&
+      (typeof o.tail !== "number" ||
+        !Number.isInteger(o.tail) ||
+        o.tail < 0 ||
+        o.tail > 0xffff_ffff)
+    ) {
+      throw invalid("observe", "tail must be an integer from 0 to 4294967295");
+    }
+    const ids: unknown = o.sessionIds;
+    if (ids !== undefined && (!Array.isArray(ids) || ids.some((id) => typeof id !== "string"))) {
+      throw invalid("observe", "sessionIds must be an array of strings");
+    }
+    const sessionIds = [...((ids as string[] | undefined) ?? [])];
+    const camp = o.camp || this.#camp || this.#defaults.camp || "";
+    const cursor = o.cursor ?? "";
+    if (camp.trim() === "" || camp.includes("\u0000") || cursor.includes("\u0000")) {
+      throw new ObeyError({
+        code: "invalid_input",
+        operation: "observe",
+        message: "explicit camp and valid cursor required",
+      });
+    }
+    for (const id of sessionIds) {
+      if (id.trim() === "" || id.includes("\u0000")) {
+        throw new ObeyError({
+          code: "invalid_input",
+          operation: "observe",
+          message: "session filters must be exact nonempty IDs",
+        });
+      }
+    }
+    const follow = o.follow === true;
+    let tail = o.tail ?? 0;
+    if (tail === 0 && !follow) {
+      tail = 20;
+    }
+    if (follow && tail === 0 && cursor !== "") {
+      throw invalid("observe", "history cursor requires a positive tail");
+    }
+    await this.#requireProtocol("observe", "obey.observe", 1, signal);
+    if (follow) {
+      await this.#requireFeatures(["chat_surfaces"], signal);
+    }
+    const args = [
+      "observe",
+      "--campaign",
+      camp,
+      "--json",
+      "--protocol-version",
+      "1",
+      "--tail",
+      String(tail),
+    ];
+    if (follow) {
+      args.push("--follow");
+    }
+    if (cursor !== "") {
+      args.push("--cursor", cursor);
+    }
+    for (const id of sessionIds) {
+      args.push("--session", id);
+    }
+    return startEventStream(this.#ops, {
+      args,
+      name: "obey.observe",
+      camp,
+      requested: "",
+      filters: new Set(sessionIds),
+      from: 0n,
+      signal,
+    });
   }
 
   /** Runs one prompt in a session the CLI creates and cleans up, and resolves with its Result. */
@@ -578,7 +824,7 @@ export class ObeyClient implements AsyncDisposable {
               exitCode: out.exitCode,
               stderrTail: out.stderrTail,
               rawRecord: text,
-              cause: machineErrorCause(head.code, head.message),
+              cause: causeFor(head.code, head.message),
             }),
           );
         case "unsupported":
@@ -847,10 +1093,52 @@ export class ObeyClient implements AsyncDisposable {
     name: string,
     signal: AbortSignal | undefined,
   ): Promise<Envelope[]> {
+    const call = await this.#machineCall({ args, operation, name, ref: NO_SCOPE }, signal);
+    if (call.error !== undefined) {
+      throw call.error;
+    }
+    return call.records;
+  }
+
+  /**
+   * Go machineDocumentInput. Records retained so far come back with any error, because a send
+   * that failed after its receipt still names the accepted turn.
+   */
+  async #machineCall(
+    request: MachineRequest,
+    signal: AbortSignal | undefined,
+  ): Promise<MachineCall> {
+    const { args, operation, name, expectedCall } = request;
+    let ref: Scope = request.ref;
     const bound = bounded(signal, timing.unaryTimeoutMs);
     try {
-      const child = await this.#start(args, undefined, bound.signal);
-      const decoder = new Decoder({ protocol: name, version: 1 });
+      let child: ChildHandle;
+      try {
+        child = await this.#start(args, request.stdin, bound.signal);
+      } catch (error) {
+        return { records: [], error: scopeError(error, ref), ref };
+      }
+      const decoder = new Decoder({
+        protocol: name,
+        version: 1,
+        campId: name === "obey.session.create" && !fullUUID(ref.campId) ? "" : ref.campId,
+        sessionId: ref.sessionId,
+        turnId: ref.turnId ?? "",
+        idempotencyKey: ref.idempotencyKey ?? "",
+        clientRef: ref.clientRef ?? "",
+      });
+      const validate =
+        expectedCall === undefined
+          ? undefined
+          : (record: Envelope) => {
+              if (record.callId !== expectedCall) {
+                throw new ProtocolFailure(
+                  "scope_mismatch",
+                  "approval frame lacks the exact requested call ID",
+                );
+              }
+              return 0;
+            };
       const records: Envelope[] = [];
       const retained = new Set<string>();
       let parseError: unknown;
@@ -865,7 +1153,7 @@ export class ObeyClient implements AsyncDisposable {
         }
         let record: Envelope;
         try {
-          record = decoder.addWithValidation(raw);
+          record = decoder.addWithValidation(raw, validate);
         } catch (error) {
           parseError = error;
           invalidRaw = raw;
@@ -890,6 +1178,13 @@ export class ObeyClient implements AsyncDisposable {
         }
       }
       const out = await child.wait();
+      ref = {
+        campId: decoder.campId || ref.campId,
+        sessionId: decoder.sessionId || ref.sessionId,
+        turnId: decoder.turnId || ref.turnId,
+        idempotencyKey: ref.idempotencyKey,
+        clientRef: ref.clientRef,
+      };
       let finishError = parseError;
       if (finishError === undefined) {
         try {
@@ -903,25 +1198,153 @@ export class ObeyClient implements AsyncDisposable {
       const contextOnly =
         out.abort !== undefined && out.outputLimit !== true && out.failure === undefined;
       if (finishError === undefined && out.exitCode === 0 && (!transport || contextOnly)) {
-        return records;
+        return { records, ref };
       }
       if (out.outputLimit === true || finishError === undefined) {
-        throw this.#invocationError(operation, out);
+        return { records, error: scopeError(this.#invocationError(operation, out), ref), ref };
       }
       if (out.abort !== undefined && parseError === undefined && !decoder.terminal) {
-        throw new ObeyError(
+        const error = new ObeyError(
           compact({
             code: out.abort,
             operation,
             cause: out.abortReason,
             exitCode: out.exitCode,
             stderrTail: out.stderrTail,
+            ...scopeFields(ref),
           }),
         );
+        return { records, error, ref };
       }
-      throw protocolCallError(operation, name, finishError, out, invalidRaw);
+      return {
+        records,
+        error: protocolCallError(operation, name, ref, finishError, out, invalidRaw),
+        ref,
+      };
     } finally {
       bound.dispose();
+    }
+  }
+
+  /**
+   * Go readJSON: a finite read with versioned machine read errors. An error document must
+   * come with a failed process and the requested scope.
+   */
+  async #readJSON(
+    args: readonly string[],
+    operation: string,
+    ref: Scope,
+    signal: AbortSignal | undefined,
+  ): Promise<string> {
+    try {
+      await this.#requireProtocol("machine_read_errors", "obey.machine.error", 1, signal);
+    } catch (error) {
+      throw scopeError(error, ref);
+    }
+    const bound = bounded(signal, timing.unaryTimeoutMs);
+    let read: { readonly text: string; readonly out: ProcessOutcome };
+    try {
+      read = await this.#finiteDocument(
+        [...args, "--campaign", ref.campId, "--json", "--errors-json"],
+        operation,
+        bound.signal,
+      );
+    } catch (error) {
+      throw scopeError(error, ref);
+    } finally {
+      bound.dispose();
+    }
+    const { text, out } = read;
+    let schema: string;
+    try {
+      const value = parseJson(text);
+      if (value !== null && !isObject(value)) {
+        throw new Error("read document is not an object");
+      }
+      schema = value === null ? "" : str(value, "schema");
+    } catch (cause) {
+      throw new ObeyError(
+        compact({
+          code: "protocol_error",
+          operation,
+          cause,
+          exitCode: out.exitCode,
+          stderrTail: out.stderrTail,
+          ...scopeFields(ref),
+        }),
+      );
+    }
+    if (schema === "obey.machine.error") {
+      let doc: ReadError;
+      try {
+        doc = decodeReadError(text, operation);
+      } catch (cause) {
+        throw new ObeyError(
+          compact({ code: "protocol_error", operation, cause, ...scopeFields(ref) }),
+        );
+      }
+      if (out.exitCode === 0) {
+        throw scopedError(
+          "protocol_error",
+          operation,
+          ref,
+          "read error document with successful process",
+        );
+      }
+      const mismatch =
+        (doc.campId ?? "") !== ref.campId ||
+        (doc.sessionId !== undefined && doc.sessionId !== ref.sessionId) ||
+        (doc.turnId !== undefined && doc.turnId !== (ref.turnId ?? ""));
+      const code = mismatch ? "scope_mismatch" : doc.code;
+      if (code === "unsupported_capability" || code === "daemon_unavailable") {
+        this.#cache = undefined;
+      }
+      throw new ObeyError(
+        compact({
+          code,
+          operation,
+          message: doc.message,
+          cause: causeFor(code, doc.message),
+          protocol: { name: "obey.machine.error", version: 1 },
+          daemonCode: doc.daemonCode,
+          grpcCode: doc.grpcCode,
+          exitCode: out.exitCode,
+          stderrTail: out.stderrTail,
+          details: doc.details,
+          rawRecord: text,
+          diagnostics: [
+            compact({
+              code: doc.code,
+              message: doc.message,
+              severity: "error",
+              daemonCode: doc.daemonCode,
+              details: doc.details,
+            }),
+          ],
+          ...scopeFields(ref),
+        }),
+      );
+    }
+    if (out.exitCode !== 0) {
+      throw scopeError(this.#invocationError(operation, out), ref);
+    }
+    return text;
+  }
+
+  /** Go requireFeatures: every named daemon feature must be advertised by `status`. */
+  async #requireFeatures(
+    features: readonly string[],
+    signal: AbortSignal | undefined,
+  ): Promise<void> {
+    const status = await this.status(withSignal(signal));
+    for (const name of features) {
+      if (status.features[name] !== true) {
+        throw new ObeyError({
+          code: "unsupported_capability",
+          operation: "preflight",
+          message: `daemon does not advertise ${name}`,
+        });
+      }
     }
   }
 
@@ -947,6 +1370,7 @@ export class ObeyClient implements AsyncDisposable {
 function protocolCallError(
   operation: string,
   name: string,
+  ref: Scope,
   cause: unknown,
   out: ProcessOutcome,
   invalidRaw: string | undefined,
@@ -957,7 +1381,27 @@ function protocolCallError(
     code = "timeout";
   }
   const record = failure?.record;
-  return new ObeyError(
+  const diagnostics: Diagnostic[] = [];
+  if (record !== undefined) {
+    diagnostics.push(
+      compact({
+        code: record.code,
+        message: record.message,
+        severity: record.severity,
+        daemonCode: record.daemonCode,
+        details: record.details,
+      }),
+    );
+  }
+  if (invalidRaw !== undefined) {
+    diagnostics.push({
+      code,
+      message: cause instanceof Error ? cause.message : String(cause),
+      severity: "error",
+      details: invalidRaw,
+    });
+  }
+  const error = new ObeyError(
     compact({
       code,
       operation,
@@ -976,18 +1420,9 @@ function protocolCallError(
       targetTurnId: record === undefined ? undefined : nonEmpty(record.targetTurnId),
       callId: record === undefined ? undefined : nonEmpty(record.callId),
       decisionIndeterminate: record?.decisionIndeterminate,
-      diagnostics:
-        record === undefined
-          ? undefined
-          : [
-              compact({
-                code: record.code,
-                message: record.message,
-                severity: record.severity,
-                daemonCode: record.daemonCode,
-                details: record.details,
-              }),
-            ],
+      diagnostics: diagnostics.length === 0 ? undefined : diagnostics,
+      ...scopeFields(ref),
     }),
   );
+  return record === undefined ? error : markValidated(error);
 }
