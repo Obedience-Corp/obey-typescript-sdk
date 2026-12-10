@@ -1,0 +1,14 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "module": "nodenext",
+    "target": "es2024",
+    "lib": ["es2024", "esnext.disposable"],
+    "types": ["node"],
+    "skipLibCheck": false,
+    "exactOptionalPropertyTypes": true,
+    "allowImportingTsExtensions": true,
+    "noEmit": true
+  },
+  "files": ["main.ts", "fixture.ts", "daemon.ts", "fixture.test.ts", "lifecycle.test.ts"]
+}
