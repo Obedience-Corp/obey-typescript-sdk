@@ -21,3 +21,57 @@ export function utf8Length(text: string): number {
   }
   return bytes;
 }
+
+/** Length of the valid UTF-8 sequence at `i`, or 0, with the ranges of Go's utf8.DecodeRune. */
+function sequenceLength(bytes: Uint8Array, i: number): number {
+  const b0 = bytes[i] as number;
+  if (b0 < 0x80) {
+    return 1;
+  }
+  const cont = (k: number, lo = 0x80, hi = 0xbf): boolean => {
+    const b = bytes[i + k];
+    return b !== undefined && b >= lo && b <= hi;
+  };
+  if (b0 >= 0xc2 && b0 <= 0xdf) {
+    return cont(1) ? 2 : 0;
+  }
+  if (b0 >= 0xe0 && b0 <= 0xef) {
+    const lo = b0 === 0xe0 ? 0xa0 : 0x80;
+    const hi = b0 === 0xed ? 0x9f : 0xbf;
+    return cont(1, lo, hi) && cont(2) ? 3 : 0;
+  }
+  if (b0 >= 0xf0 && b0 <= 0xf4) {
+    const lo = b0 === 0xf0 ? 0x90 : 0x80;
+    const hi = b0 === 0xf4 ? 0x8f : 0xbf;
+    return cont(1, lo, hi) && cont(2) && cont(3) ? 4 : 0;
+  }
+  return 0;
+}
+
+/**
+ * Decodes UTF-8 as Go's encoding/json does: each byte that does not start a valid sequence
+ * becomes one U+FFFD. `strict` must be a fatal decoder that keeps a byte order mark.
+ */
+export function decodeUtf8(
+  bytes: Uint8Array,
+  strict: { decode(input: Uint8Array): string },
+): string {
+  try {
+    return strict.decode(bytes);
+  } catch {
+    let out = "";
+    let runStart = 0;
+    let i = 0;
+    while (i < bytes.length) {
+      const n = sequenceLength(bytes, i);
+      if (n > 0) {
+        i += n;
+        continue;
+      }
+      out += `${strict.decode(bytes.subarray(runStart, i))}�`;
+      i++;
+      runStart = i;
+    }
+    return out + strict.decode(bytes.subarray(runStart));
+  }
+}
