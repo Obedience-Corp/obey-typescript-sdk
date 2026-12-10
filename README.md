@@ -16,9 +16,25 @@ What exists today:
   configuration, `just` recipes.
 - A byte-exact copy of the Go SDK conformance corpus in `test/conformance/`,
   with a recipe that checks every file against the manifest hashes.
+- `src/core/`: the pure protocol core. It decodes and validates CLI records,
+  builds results and errors, decodes capability and turn documents, builds the
+  `obey run` argument list and splits NDJSON bytes. It imports nothing from
+  `node:` and creates no timers.
+- Public exports: the value types, `ObeyError`, `isObeyError` and
+  `toJSONSafe`.
 
-There is no client API yet. The planned public API is a client with one-shot
-prompts, streaming, and daemon-owned sessions and turns, matching the Go SDK.
+There is no client API yet: nothing spawns the CLI. The planned public API is
+a client with one-shot prompts, streaming, and daemon-owned sessions and
+turns, matching the Go SDK.
+
+## Integers
+
+Integer fields that are 64-bit on the wire (token counts, sequences, cursors,
+versions, cost ticks) are `bigint`; 32-bit fields are `number`. Integer fields
+are validated against their original JSON text and are never rounded. A
+fraction or exponent is a `protocol_error`. Raw fields hold the exact text the
+CLI wrote. `JSON.stringify` throws on `bigint`; use `toJSONSafe(value)`, which
+renders them as decimal strings.
 
 ## Requirements
 
@@ -31,7 +47,8 @@ prompts, streaming, and daemon-owned sessions and turns, matching the Go SDK.
 just setup              # npm ci
 just build              # compile src/ to dist/
 just lint               # type-check, format and lint checks
-just test conformance   # verify the vendored corpus against its manifest
+just test unit          # in-memory unit tests for src/core
+just test conformance   # verify the corpus manifest, then run every fixture
 ```
 
 The package is ESM-only and has no runtime dependencies.
