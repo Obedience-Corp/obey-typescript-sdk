@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ProtocolFailure } from "../../src/core/failure.ts";
+import { parseJson } from "../../src/core/json.ts";
 import { NdjsonSplitter } from "../../src/core/ndjson.ts";
 
 const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
@@ -24,26 +25,37 @@ test("a multi-byte character split across chunks is decoded intact", () => {
   }
 });
 
-test("invalid UTF-8 is a protocol error, not replacement characters", () => {
+test("invalid UTF-8 becomes one U+FFFD per byte, as Go encoding/json does", () => {
+  const cases: [number[], string][] = [
+    [[0xff], "\uFFFD"],
+    [[0xe2, 0x82], "\uFFFD\uFFFD"],
+    [[0xf0, 0x9f, 0x98], "\uFFFD\uFFFD\uFFFD"],
+    [[0xed, 0xa0, 0x80], "\uFFFD\uFFFD\uFFFD"],
+    [[0xc0, 0xaf], "\uFFFD\uFFFD"],
+    [[0xe2, 0x82, 0xac], "\u20AC"],
+  ];
+  for (const [invalid, expected] of cases) {
+    const splitter = new NdjsonSplitter(1024);
+    const line = new Uint8Array([...bytes('{"t":"a'), ...invalid, ...bytes('b"}\n')]);
+    const [record] = splitter.push(line);
+    assert.equal(record, `{"t":"a${expected}b"}`, invalid.join(","));
+    assert.deepEqual(splitter.push(bytes("{}\n")), ["{}"]);
+  }
+});
+
+test("an invalid byte outside a JSON string still fails to parse, as in Go", () => {
   const splitter = new NdjsonSplitter(1024);
-  const line = new Uint8Array([0x7b, 0x22, 0x61, 0x22, 0x3a, 0x22, 0xff, 0x22, 0x7d, 0x0a]);
+  const [record] = splitter.push(new Uint8Array([...bytes('{"t":"a"}'), 0xff, 0x0a]));
   assert.equal(
-    code(() => splitter.push(line)),
-    "protocol_error",
-  );
-  assert.equal(
-    code(() => splitter.push(bytes("{}\n"))),
+    code(() => parseJson(record as string)),
     "protocol_error",
   );
 });
 
-test("a truncated multi-byte sequence at end of input is a protocol error", () => {
+test("a truncated multi-byte sequence at end of input is replaced per byte", () => {
   const splitter = new NdjsonSplitter(1024);
   splitter.push(new Uint8Array([0x7b, 0xe2, 0x82]));
-  assert.equal(
-    code(() => splitter.end()),
-    "protocol_error",
-  );
+  assert.deepEqual(splitter.end(), ["{\uFFFD\uFFFD"]);
 });
 
 test("a final record without a trailing newline is returned at end", () => {

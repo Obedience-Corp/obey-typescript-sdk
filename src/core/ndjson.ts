@@ -1,4 +1,5 @@
 import { ProtocolFailure } from "./failure.ts";
+import { decodeUtf8 } from "./text.ts";
 
 type Utf8Decoder = { decode(input: Uint8Array): string };
 type Utf8DecoderConstructor = new (
@@ -19,8 +20,9 @@ function strictDecoder(): Utf8Decoder {
 
 /**
  * Splits CLI stdout bytes into NDJSON records. Splitting happens on raw bytes before any
- * decoding, so a multi-byte character split across chunks is decoded intact. Each record is
- * decoded as strict UTF-8; invalid UTF-8 is a protocol_error, never replacement characters.
+ * decoding, so a multi-byte character split across chunks is decoded intact. Invalid UTF-8
+ * becomes U+FFFD per byte, as Go's encoding/json does; outside a JSON string the decoder then
+ * rejects the record as Go does.
  *
  * `maxRecordBytes` bounds one record including its newline, as Go's readRecords does; a
  * longer record is output_limit and the splitter never holds more than that many bytes.
@@ -90,11 +92,6 @@ export class NdjsonSplitter {
     this.#parts = [];
     this.#pending = 0;
     const body = newline ? bytes.subarray(0, bytes.length - 1) : bytes;
-    try {
-      return this.#decoder.decode(body);
-    } catch (cause) {
-      this.#failed = true;
-      throw new ProtocolFailure("protocol_error", "record is not valid UTF-8", { cause });
-    }
+    return decodeUtf8(body, this.#decoder);
   }
 }

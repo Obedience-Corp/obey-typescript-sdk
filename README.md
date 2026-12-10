@@ -1,51 +1,275 @@
-# obey-typescript-sdk
+# Obey TypeScript SDK
 
-TypeScript SDK for the Obey daemon. It drives the installed `obey` CLI as a
-subprocess and decodes its versioned JSON and NDJSON output. It is the
-TypeScript counterpart of
-[obey-go-sdk](https://github.com/Obedience-Corp/obey-go-sdk) and follows the
-same behavior contract.
+Run agent work through the Obey daemon from Node.js: one-shot prompts, streamed
+activity, and durable sessions that keep running after your process exits.
 
-## Status
+> **Status: pre-release, in development.** The package is not published to npm
+> and the API may change before 1.0. Today the repository contains only the
+> protocol core: the value types, `ObeyError`, `isObeyError` and `toJSONSafe`.
+> `ObeyClient` with one-shot `runPrompt` and `streamPrompt` lands next. The
+> examples below show the planned API and do not run yet. Sessions, turns,
+> approvals and observation are planned for 0.2, session timers for 0.3. See
+> [API overview](#api-overview).
 
-Pre-release. Nothing is published and the package is marked private.
+## What Obey is
 
-What exists today:
+Obey is the overseer in the Festival tools: a local agent runtime daemon. One
+`obey serve` process per machine keeps a ledger of agent sessions in SQLite.
+A session enters the ledger in one of two ways:
 
-- The repository scaffold: package manifest, TypeScript and Biome
-  configuration, `just` recipes.
-- A byte-exact copy of the Go SDK conformance corpus in `test/conformance/`,
-  with a recipe that checks every file against the manifest hashes.
-- `src/core/`: the pure protocol core. It decodes and validates CLI records,
-  builds results and errors, decodes capability and turn documents, builds the
-  `obey run` argument list and splits NDJSON bytes. It imports nothing from
-  `node:` and creates no timers.
-- Public exports: the value types, `ObeyError`, `isObeyError` and
-  `toJSONSafe`.
+- Your code asks Obey to start it. Obey owns that session and can drive it.
+- A person starts a supported agent CLI in their own terminal, and Obey's
+  bridge hooks record it. Obey lists it and follows its activity, but it stays
+  observe-only.
 
-There is no client API yet: nothing spawns the CLI. The planned public API is
-a client with one-shot prompts, streaming, and daemon-owned sessions and
-turns, matching the Go SDK.
+Agents are composed from daemon configuration, not hard-coded in your app. The
+operator defines provider profiles (adapter type, endpoint, credential
+reference, default model, concurrency) and agent profiles (provider, model,
+mode, tool and skill grants, budgets). A session also has an execution mode,
+such as `supervised`, `plan` or `discussion`. Your code names a provider and
+model, and optionally an agent, agent profile or mode.
 
-## Integers
+The Obey daemon is proprietary and installed separately through the Festival
+installer. This SDK talks to it through the installed `obey` CLI: it spawns
+`obey` with an argument array, writes the prompt on stdin and reads versioned
+JSON records. It needs Node.js; a browser cannot spawn a process.
 
-Integer fields are validated against their original JSON text and are never
-rounded; a fraction or exponent is a `protocol_error`. Raw fields hold the
-exact text the CLI wrote. Fields that are 64-bit on the wire (token counts,
-cost ticks, sequences, cursors, turn and snapshot versions, drop counts) are
-`bigint`. Fields that are 32-bit on the wire (queue positions, daemon codes),
-protocol and report versions, and millisecond durations are `number`; a value
-outside the safe-integer range there is a `protocol_error`.
+## Why build on the daemon
 
-`JSON.stringify` throws on `bigint`; `toJSONSafe(value)` renders them as
-decimal strings.
+Take one scenario: your service accepts a request, starts an agent on it, and
+is redeployed halfway through. If you call a model API or shell out to an
+agent CLI yourself, you write:
 
-## Requirements
+- process supervision for the agent, and cleanup when your service dies first
+- a record of each prompt before dispatch, so a crash does not lose it
+- retries that cannot start the same agent work twice
+- a queue for prompts that arrive while the agent is still busy
+- a rule for when the provider call may have run but you never saw the result
+- plumbing that carries a tool approval to a person and the answer back
+- an adapter, a credential store and a model list for each provider
+- a history store, and a way to watch sessions you did not start
 
-- Node.js 24 or newer.
-- `just` and npm for development.
+With the SDK, the daemon holds that state:
+
+- A session you create belongs to the daemon and outlives your process. Only
+  an explicit `session.stop()` ends it.
+- Each accepted turn is committed to the daemon's database, with its prompt and
+  queue position, before the provider is called.
+- Every `send` carries an idempotency key. Sending again on the same session
+  with the same key returns the original turn instead of running new work.
+- A turn sent while another is running is accepted as queued. Queued is
+  success, not completion.
+- If the daemon cannot tell whether interrupted work took effect, the turn
+  becomes `TURN_RECOVERY_REQUIRED` and later turns in that session wait.
+  Nothing is replayed silently. Obey does not promise exactly-once execution
+  across providers; it makes the ambiguity durable and visible.
+- In supervised mode, a gated tool call waits for an explicit decision you send
+  with `respondApproval`.
+- One call shape reaches every provider profile the operator configured: agent
+  CLIs, local model runtimes and HTTP model endpoints. Credentials stay in
+  Obey's own store. The SDK never reads or collects them.
+
+The redeploy, with the SDK (0.2 API). Your service stores the session reference
+and an idempotency key it generated before sending:
+
+```ts
+import { ObeyClient } from "@obedience-corp/obey-sdk";
+
+const client = ObeyClient.fromPath({ camp: "my-camp" });
+try {
+  const job = await jobs.load(jobId); // your store: prompt, key, saved session ref
+  const session = job.sessionRef
+    ? await client.openSession(JSON.parse(job.sessionRef))
+    : await client.createSession({ provider: "your-provider", model: "your-model" });
+  if (!job.sessionRef) await jobs.saveSessionRef(jobId, JSON.stringify(session.ref));
+
+  const turn = await session.send(job.prompt, { idempotencyKey: job.key });
+  const result = await turn.wait();
+  console.log(result.text);
+} finally {
+  await client.close();
+}
+```
+
+After a restart the same code runs again. `send` with the saved key returns
+the turn the daemon already accepted, and `wait` resolves with its result,
+whether it finished while your service was down or is still running. Session
+creation is never retried for you, so save the reference as soon as you have it.
+
+## What you can build
+
+Items 1 to 3 need the 0.2 release.
+
+1. **A job service that survives restarts.** Persist an idempotency key per
+   job, `send`, and `wait`. A redeploy neither loses nor repeats accepted work.
+2. **An approval inbox.** Create sessions in `supervised` mode, list
+   `session.pendingApprovals()`, and let a person approve or deny each call.
+3. **A camp activity monitor.** `client.observe({ follow: true })` streams
+   activity across the sessions in a camp, including sessions people started in
+   their own terminal that the bridge recorded. Those stay observe-only, and
+   sessions outside a camp do not appear in a camp's stream.
+4. **A provider and model picker.** `client.providers()`,
+   `client.models(provider)` and `client.preflight(request)` read what the operator configured, so your UI never
+   keeps its own provider list.
+5. **A transcript exporter.** Page through `session.transcript()` with its
+   opaque cursor and write the history wherever you need it.
+
+## Installation
+
+Planned, once the package is published:
+
+```sh
+npm install @obedience-corp/obey-sdk
+```
+
+Requirements:
+
+- Node.js 24 or later. ESM-only, no runtime dependencies, bundled types.
+- The `obey` CLI on `PATH`, installed through the Festival installer.
+- A running Obey daemon with your camp, provider and model configured. The SDK
+  never starts, stops or configures the daemon.
+
+## Quick start
+
+Use a camp, provider and model configured in your daemon.
+
+```ts
+import { ObeyClient } from "@obedience-corp/obey-sdk";
+
+const client = ObeyClient.fromPath({ camp: "my-camp" });
+try {
+  const result = await client.runPrompt("Summarize the current project", {
+    provider: "your-provider",
+    model: "your-model",
+    signal: AbortSignal.timeout(120_000),
+  });
+  console.log(result.text);
+} finally {
+  await client.close();
+}
+```
+
+Streaming, from inside the same `try` block:
+
+```ts
+const stream = await client.streamPrompt("Explain this repo", { provider: "p", model: "m" });
+for await (const event of stream) {
+  console.log(event.kind, event.delta?.text);
+}
+const result = await stream.result();
+```
+
+A one-shot run creates its own session and cleans it up when it finishes. Use
+sessions when the work must outlive your process.
+
+Answering approvals on a supervised session (0.2 API):
+
+```ts
+for (const approval of await session.pendingApprovals()) {
+  console.log(approval.callId, approval.toolName);
+}
+
+// After a person picks a call and decides:
+await session.respondApproval({
+  callId: chosenCallId,
+  approve: false,
+  reason: "outside this task",
+});
+```
+
+## API overview
+
+None of these methods exist yet; the table is the plan.
+
+| Workflow                   | API                                                                         | Planned release |
+| -------------------------- | --------------------------------------------------------------------------- | --------------- |
+| Discover routes            | `providers`, `models`, `refreshModels`, `preflight`                         | 0.1             |
+| Check the daemon           | `capabilities`, `refreshCapabilities`, `status`                             | 0.1             |
+| Run a prompt               | `runPrompt`, `streamPrompt`                                                 | 0.1             |
+| Create or reopen a session | `createSession`, `openSession`                                              | 0.2             |
+| Submit durable work        | `session.send`                                                              | 0.2             |
+| Inspect or recover a turn  | `openTurn`, `turn.state`, `turn.wait`                                       | 0.2             |
+| Read history and activity  | `session.transcript`, `session.attach`, `client.observe`                    | 0.2             |
+| Handle approvals           | `session.pendingApprovals`, `session.respondApproval`                       | 0.2             |
+| Control work explicitly    | `turn.cancel`, `session.stop`                                               | 0.2             |
+| Session timers             | `timerOwner`, `session.timers`, `session.cancelTimer`, `timer_fired` events | 0.3             |
+
+Options are plain readonly objects, validated at runtime, merged over the
+client's `sessionDefaults`. Returned objects are frozen. Every method takes
+`signal?: AbortSignal`; that is the whole cancellation API.
+
+Every rejection from the SDK is an `ObeyError`, discriminated by `code`, with
+the context needed for recovery: `session`, `turnId`, `idempotencyKey`,
+`acceptanceIndeterminate`, `decisionIndeterminate`, `stderrTail`, `rawRecord`
+and `cause`. Use `isObeyError(value)` rather than `instanceof`. Unknown daemon
+codes still type-check as `string`:
+
+`binary_not_found`, `canceled`, `closed_client`, `command_error`,
+`daemon_error`, `indeterminate_acceptance`, `indeterminate_creation`,
+`invalid_input`, `invalid_options`, `output_limit`, `protocol_error`,
+`scope_mismatch`, `stream_misuse`, `timeout`, `unsupported_capability`,
+`unsupported_protocol`, and the codes the Go SDK also emits:
+`incomplete_stream`, `approval_required`, `unexpected_queue`,
+`recovery_required`, `result_unavailable`.
+
+**Integers.** Fields that are 64-bit on the wire are `bigint`: token counts,
+`costUsdTicks`, sequences, turn ordinals and versions, snapshot versions,
+`droppedCount`. 32-bit fields such as `queuePosition` and `daemonCode`,
+protocol versions, and durations such as `latencyMs` are `number`, and a value
+outside their range is a `protocol_error`. A value is never rounded; a fraction
+or exponent in an integer field is a `protocol_error`. `JSON.stringify`
+cannot serialize `bigint`, so use the exported `toJSONSafe(value)`, which writes
+them as decimal strings. `rawRecord` keeps the exact text the CLI sent.
+
+## Lifecycle rules worth knowing
+
+- **Closing detaches.** `await client.close()` ends this client's child
+  processes. It never signals the daemon or stops a session. The SDK installs
+  no process signal handlers, so call `close()` in your own shutdown path.
+- **Two timeouts.** `signal` is your deadline; it ends the subprocess, not
+  daemon work. `runTimeoutMs` is forwarded to the CLI: `undefined` keeps its
+  30-minute default and `0` disables it.
+- **Acceptance is not completion.** `send` resolves when the daemon accepts the
+  turn. Call `turn.wait()` for the result.
+- **Persist your key first.** Without an `idempotencyKey`, the SDK generates
+  one with `crypto.randomUUID()` and reports it on the turn and on any error.
+  To recover after a crash, store your own key before calling `send`.
+- **Nothing is retried or approved for you.** Run, create, send, approve,
+  cancel and stop are never retried automatically. There is no auto-approval,
+  and one-shot runs never answer approvals.
+- **Recovery is a state.** `turn.wait()` reports `TURN_RECOVERY_REQUIRED` as a
+  state. It does not resolve or replay the turn.
+- **One consumer per stream.** A second concurrent iterator rejects with
+  `stream_misuse`. `break` out of `for await` closes the stream.
+- **Cancellation is explicit.** `turn.cancel()` cancels one turn;
+  `session.stop()` ends the session.
+- **Unknowns are kept.** Event `kind` is a union of known kinds plus `string`,
+  so give `switch` statements a default branch.
+
+## Compatibility
+
+The SDK reads the CLI's advertised protocols and the daemon's features before
+each operation. It never infers support from a version number. An operation the
+installed Obey cannot serve rejects with `unsupported_protocol` or
+`unsupported_capability` before anything is created.
+
+| Obey                         | Supported                                                                                      |
+| ---------------------------- | ---------------------------------------------------------------------------------------------- |
+| 0.12.0 and later             | Everything in 0.1 and 0.2: one-shot prompts with live events, discovery, sessions and controls |
+| Advertising `session_timers` | Session timers. No public release advertises it yet                                            |
+
+Platforms at first release: Linux is supported, macOS after a native lifecycle
+run, and Windows may load and run one-shot prompts but graceful shutdown is
+unsupported.
+
+Behavior follows the [Obey Go SDK](https://github.com/Obedience-Corp/obey-go-sdk),
+whose conformance corpus is vendored in `test/conformance/`. A Python SDK,
+`obey-sdk`, is planned against the same contract. Text that is not valid UTF-8
+is decoded as Go decodes it: each invalid byte becomes U+FFFD.
 
 ## Development
+
+Requires Node.js 24 and `just`.
 
 ```sh
 just setup              # npm ci
@@ -55,13 +279,7 @@ just test unit          # in-memory unit tests for src/core
 just test conformance   # verify the corpus manifest, then run every fixture
 ```
 
-The package is ESM-only and has no runtime dependencies.
-
-## Conformance corpus
-
-`test/conformance/` is copied from `obey-go-sdk`. The source commit is
-recorded in `test/conformance/source.json`. Do not edit fixtures by hand:
-`just conformance check` fails if any file differs from `manifest.json`, if a
-manifest entry is missing, or if an extra fixture is present.
-
-See [docs/compatibility.md](docs/compatibility.md) for supported versions.
+`test/conformance/` is a byte-exact copy of the Go SDK corpus; its source
+commit is in `test/conformance/source.json`. Do not edit fixtures by hand:
+`just conformance check` fails on any changed, missing or extra file. See
+[docs/compatibility.md](docs/compatibility.md) for the fixture coverage.
