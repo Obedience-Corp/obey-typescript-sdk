@@ -31,6 +31,6 @@ support from a version number.
 
 Verified combinations with a real CLI and daemon:
 
-| SDK candidate | Obey             | Installed by   | Platform     | Result                                   |
-| ------------- | ---------------- | -------------- | ------------ | ---------------------------------------- |
-| `d475db8`     | 0.13.0 (stable)  | Festival 0.3.43 | Linux arm64 | Discovery, one-shot and persistent pass  |
+| SDK candidate | Obey            | Installed by    | Platform    | Result                                  |
+| ------------- | --------------- | --------------- | ----------- | --------------------------------------- |
+| `d475db8`     | 0.13.0 (stable) | Festival 0.3.43 | Linux arm64 | Discovery, one-shot and persistent pass |
