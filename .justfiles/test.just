@@ -8,3 +8,8 @@ unit:
 conformance:
     just conformance check
     node --test 'test/conformance/**/*.test.ts'
+
+# Spawn, backpressure and shutdown against a fake obey, in a disposable read-only container.
+[no-cd]
+process:
+    bash scripts/test-container.sh process

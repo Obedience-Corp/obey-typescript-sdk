@@ -4,11 +4,12 @@ Run agent work through the Obey daemon from Node.js: one-shot prompts, streamed
 activity, and durable sessions that keep running after your process exits.
 
 > **Status: pre-release, in development.** The package is not published to npm
-> and the API may change before 1.0. Today the repository contains only the
-> protocol core: the value types, `ObeyError`, `isObeyError` and `toJSONSafe`.
-> `ObeyClient` with one-shot `runPrompt` and `streamPrompt` lands next. The
-> examples below show the planned API and do not run yet. Sessions, turns,
-> approvals and observation are planned for 0.2, session timers for 0.3. See
+> and the API may change before 1.0. Today `ObeyClient` has one-shot
+> `runPrompt` and `streamPrompt`, `capabilities`, `refreshCapabilities` and
+> `status`, tested against a fake `obey` executable only, not yet against a
+> real CLI and daemon. Discovery (`providers`, `models`, `preflight`) is next.
+> Sessions, turns, approvals and observation are planned for 0.2, session
+> timers for 0.3; examples that use them do not run yet. See
 > [API overview](#api-overview).
 
 ## What Obey is
@@ -179,7 +180,8 @@ await session.respondApproval({
 
 ## API overview
 
-None of these methods exist yet; the table is the plan.
+Implemented today: `capabilities`, `refreshCapabilities`, `status`,
+`runPrompt` and `streamPrompt`. The rest of the table is the plan.
 
 | Workflow                   | API                                                                         | Planned release |
 | -------------------------- | --------------------------------------------------------------------------- | --------------- |
@@ -277,6 +279,7 @@ just build              # compile src/ to dist/
 just lint               # type-check, format and lint checks
 just test unit          # in-memory unit tests for src/core
 just test conformance   # verify the corpus manifest, then run every fixture
+just test process       # spawn, backpressure and shutdown against a fake obey, in Docker
 ```
 
 `test/conformance/` is a byte-exact copy of the Go SDK corpus; its source

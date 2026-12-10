@@ -1,0 +1,703 @@
+import {
+  mergeSession,
+  prepareRun,
+  runArgs,
+  validatePrompt,
+  validateSessionOptions,
+} from "./core/argv.ts";
+import { Decoder } from "./core/decoder.ts";
+import {
+  type DaemonProbe,
+  daemonStatusFromPing,
+  decodeCapabilities,
+  planRun,
+  runNeedsDaemonStatus,
+  supports,
+} from "./core/doctor.ts";
+import type { Envelope } from "./core/envelope.ts";
+import { isObeyError, ObeyError } from "./core/errors.ts";
+import { ProtocolFailure } from "./core/failure.ts";
+import { type ProcessOutcome, ResultBuilder } from "./core/result.ts";
+import { utf8Length } from "./core/text.ts";
+import type {
+  Capabilities,
+  DaemonStatus,
+  Limits,
+  Result,
+  RunSettings,
+  SessionOptions,
+} from "./core/types.ts";
+import { compact, nonEmpty } from "./core/values.ts";
+import { AttachmentError, validateSendFiles } from "./process/attachments.ts";
+import { abortCause } from "./process/cancel.ts";
+import { ExecutableError, executableIdentity, resolveExecutable } from "./process/executable.ts";
+import { normalizeLimits, type ProcessLimits } from "./process/limits.ts";
+import { type ChildHandle, Runner, StartFailure } from "./process/runner.ts";
+import { RunStream } from "./stream.ts";
+
+export interface ClientOptions {
+  /** Camp used when a call names none. */
+  readonly camp?: string;
+  /** Daemon socket, passed to every command as `--socket`. */
+  readonly socket?: string;
+  /** Working directory of every child, and the base for relative attachment paths. */
+  readonly cwd?: string;
+  /** Environment overrides for the child only. */
+  readonly env?: Readonly<Record<string, string>>;
+  readonly sessionDefaults?: SessionOptions;
+  readonly limits?: Limits;
+}
+
+export interface CallOptions {
+  readonly signal?: AbortSignal;
+}
+
+export interface RunOptions extends SessionOptions {
+  readonly files?: readonly string[];
+  /** Forwarded to the CLI as `--timeout`. Undefined keeps the CLI default; 0 disables it. */
+  readonly runTimeoutMs?: number;
+  /** Reject with unsupported_capability instead of falling back to final-only run v1. */
+  readonly requireLiveEvents?: boolean;
+  /** Ends the child (not daemon work); rejects with timeout or canceled. */
+  readonly signal?: AbortSignal;
+}
+
+/** The capability probe argv, as Go Client.capabilities spawns it (pkg/obey/client.go). */
+export const CAPABILITY_PROBE_ARGS: readonly string[] = Object.freeze(["doctor", "--json"]);
+
+/** Bounds for finite commands (Go unaryTimeout). Not exported from the package root. */
+export const timing = { unaryTimeoutMs: 30_000 };
+const RETAINED = new Set([
+  "local.v1.PingResponse",
+  "local.v1.RespondApprovalResponse",
+  "local.v1.StopSessionResponse",
+  "local.v1.CancelTurnResponse",
+  "local.v1.SendMessageResponse",
+]);
+
+interface Probe {
+  readonly identity: string;
+  readonly controller: AbortController;
+  promise: Promise<Capabilities>;
+  waiters: number;
+}
+
+function invalid(operation: string, message: string, cause?: unknown): ObeyError {
+  return new ObeyError(compact({ code: "invalid_options", operation, message, cause }));
+}
+
+function fromFailure(operation: string, error: unknown, fallback = "protocol_error"): ObeyError {
+  if (isObeyError(error)) {
+    return error;
+  }
+  return new ObeyError(
+    compact({
+      code: error instanceof ProtocolFailure ? error.code : fallback,
+      operation,
+      message: error instanceof Error ? error.message : undefined,
+      cause: error,
+    }),
+  );
+}
+
+function abortError(operation: string, signal: AbortSignal): ObeyError {
+  const cause = abortCause(signal);
+  return new ObeyError({ code: cause.abort, operation, cause: cause.reason });
+}
+
+function signalOf(options: CallOptions | undefined, operation: string): AbortSignal | undefined {
+  if (options === undefined) {
+    return undefined;
+  }
+  if (typeof options !== "object" || options === null) {
+    throw invalid(operation, "options must be an object");
+  }
+  const signal: unknown = options.signal;
+  if (signal === undefined) {
+    return undefined;
+  }
+  if (!(signal instanceof AbortSignal)) {
+    throw invalid(operation, "signal must be an AbortSignal");
+  }
+  if (signal.aborted) {
+    throw abortError(operation, signal);
+  }
+  return signal;
+}
+
+function withSignal(signal: AbortSignal | undefined): CallOptions {
+  return signal === undefined ? {} : { signal };
+}
+
+/** The caller's signal plus the SDK's own bound for finite commands; dispose clears both. */
+function bounded(signal: AbortSignal | undefined, ms: number) {
+  const controller = new AbortController();
+  const onAbort = () => controller.abort(signal?.reason);
+  signal?.addEventListener("abort", onAbort, { once: true });
+  const timer = setTimeout(
+    () => controller.abort(new DOMException(`command exceeded ${ms} ms`, "TimeoutError")),
+    ms,
+  );
+  return {
+    signal: controller.signal,
+    dispose: () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+    },
+  };
+}
+
+function outcomeCause(out: ProcessOutcome): unknown {
+  return out.abort !== undefined && out.abortReason !== undefined ? out.abortReason : out.failure;
+}
+
+function stringOption(value: unknown, name: string): string | undefined {
+  if (value !== undefined && typeof value !== "string") {
+    throw invalid("construct", `${name} must be a string`);
+  }
+  return value === "" ? undefined : value;
+}
+
+function copyEnv(env: unknown): Readonly<Record<string, string>> | undefined {
+  if (env === undefined) {
+    return undefined;
+  }
+  if (typeof env !== "object" || env === null || Array.isArray(env)) {
+    throw invalid("construct", "env must be an object of strings");
+  }
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(env)) {
+    if (
+      key === "" ||
+      key.includes("=") ||
+      key.includes("\0") ||
+      typeof value !== "string" ||
+      value.includes("\0")
+    ) {
+      throw invalid("construct", "invalid environment override");
+    }
+    out[key] = value;
+  }
+  return Object.freeze(out);
+}
+
+/**
+ * Runs agent work through the installed `obey` CLI (Go Client). Construction resolves the
+ * executable synchronously and makes no daemon call. Calls may overlap; each spawns its own
+ * child. `close()` ends this client's children and never signals the daemon.
+ */
+export class ObeyClient implements AsyncDisposable {
+  readonly #binary: string;
+  readonly #camp: string | undefined;
+  readonly #socket: string | undefined;
+  readonly #cwd: string | undefined;
+  readonly #env: Readonly<Record<string, string>> | undefined;
+  readonly #defaults: SessionOptions;
+  readonly #limits: ProcessLimits;
+  readonly #runner: Runner;
+  #closed = false;
+  #cache: { readonly identity: string; readonly value: Capabilities } | undefined;
+  #probe: Probe | undefined;
+
+  constructor(binaryPath: string, options?: ClientOptions) {
+    let binary: string;
+    try {
+      binary = resolveExecutable(binaryPath);
+    } catch (cause) {
+      throw new ObeyError(
+        compact({
+          code: "binary_not_found",
+          operation: "construct",
+          message: cause instanceof Error ? cause.message : undefined,
+          cause,
+        }),
+      );
+    }
+    if (options !== undefined && (typeof options !== "object" || options === null)) {
+      throw invalid("construct", "options must be an object");
+    }
+    this.#binary = binary;
+    this.#camp = stringOption(options?.camp, "camp");
+    this.#socket = stringOption(options?.socket, "socket");
+    this.#cwd = stringOption(options?.cwd, "cwd");
+    this.#env = copyEnv(options?.env);
+    try {
+      validateSessionOptions(options?.sessionDefaults);
+      this.#defaults = Object.freeze(mergeSession(undefined, options?.sessionDefaults));
+      this.#limits = normalizeLimits(options?.limits);
+    } catch (error) {
+      throw fromFailure("construct", error, "invalid_options");
+    }
+    this.#runner = new Runner(binary, this.#limits);
+  }
+
+  /** A client for `obey` resolved on PATH. */
+  static fromPath(options?: ClientOptions): ObeyClient {
+    return new ObeyClient("obey", options);
+  }
+
+  /** Ends this client's children and makes later calls reject with closed_client. */
+  async close(): Promise<void> {
+    this.#closed = true;
+    await this.#runner.close();
+  }
+
+  [Symbol.asyncDispose](): Promise<void> {
+    return this.close();
+  }
+
+  /** The CLI's advertised protocols, cached by executable identity. */
+  capabilities(options?: CallOptions): Promise<Capabilities> {
+    return this.#capabilities(false, options);
+  }
+
+  /** Probes the CLI again, replacing the cached capabilities. */
+  refreshCapabilities(options?: CallOptions): Promise<Capabilities> {
+    return this.#capabilities(true, options);
+  }
+
+  /** Daemon version and features. Read on every call, never cached. */
+  async status(options?: CallOptions): Promise<DaemonStatus> {
+    const signal = signalOf(options, "status");
+    this.#checkOpen();
+    await this.#requireProtocol("daemon_status", "obey.daemon.status", 1, signal);
+    let records: Envelope[];
+    try {
+      records = await this.#machineDocument(
+        ["status", "--json", "--protocol-version", "1"],
+        "status",
+        "obey.daemon.status",
+        signal,
+      );
+    } catch (error) {
+      this.#cache = undefined;
+      throw error;
+    }
+    let payload: string | undefined;
+    for (const record of records) {
+      if (record.type === "event" && record.payloadType === "local.v1.PingResponse") {
+        payload = record.payload;
+      }
+    }
+    try {
+      return daemonStatusFromPing(payload ?? "");
+    } catch (error) {
+      throw fromFailure("status", error);
+    }
+  }
+
+  /** Runs one prompt in a session the CLI creates and cleans up, and resolves with its Result. */
+  async runPrompt(prompt: string, options?: RunOptions): Promise<Result> {
+    const stream = await this.streamPrompt(prompt, options);
+    return stream.result();
+  }
+
+  /**
+   * Starts one prompt and returns its event stream. Live events need run v2, an explicit camp
+   * and the daemon features Go checks; otherwise the run is final-only v1, or rejects with
+   * unsupported_capability when `requireLiveEvents` is set. Nothing is spawned for `obey run`
+   * until every check passes.
+   */
+  async streamPrompt(prompt: string, options?: RunOptions): Promise<RunStream> {
+    this.#checkOpen();
+    const signal = signalOf(options, "run");
+    let settings: RunSettings;
+    try {
+      settings = prepareRun(this.#defaults, this.#camp, options);
+      validatePrompt(prompt);
+    } catch (error) {
+      throw fromFailure("run", error, "invalid_options");
+    }
+    const capabilities = await this.capabilities(withSignal(signal));
+    let daemon: DaemonProbe | undefined;
+    if (runNeedsDaemonStatus(capabilities, settings)) {
+      try {
+        daemon = { kind: "status", status: await this.status(withSignal(signal)) };
+      } catch (error) {
+        if (!isObeyError(error) || error.code !== "unsupported_protocol") {
+          throw error;
+        }
+        daemon = { kind: "unsupported_protocol" };
+      }
+    }
+    let plan: ReturnType<typeof planRun>;
+    try {
+      plan = planRun(capabilities, settings, daemon);
+    } catch (error) {
+      throw fromFailure("run", error);
+    }
+    if (plan.version === 2) {
+      try {
+        await validateSendFiles(prompt, settings.files ?? [], this.#cwd, signal);
+      } catch (error) {
+        if (signal?.aborted === true) {
+          throw abortError("run", signal);
+        }
+        throw new ObeyError({
+          code: "invalid_input",
+          operation: "run",
+          message: error instanceof Error ? error.message : "invalid attachment",
+          cause: error instanceof AttachmentError ? (error.cause ?? error) : error,
+        });
+      }
+    }
+    const child = await this.#start(
+      runArgs(settings, plan.version),
+      new TextEncoder().encode(prompt),
+      signal,
+    );
+    const builder = new ResultBuilder(
+      "obey.session.run",
+      plan.version,
+      this.#limits.maxResultBytes,
+    );
+    builder.decoder.requireAcceptance = plan.requireAcceptance;
+    return new RunStream(child, builder, plan.fidelity);
+  }
+
+  #checkOpen(): void {
+    if (this.#closed) {
+      throw new ObeyError({ code: "closed_client", operation: "client" });
+    }
+  }
+
+  async #start(
+    args: readonly string[],
+    stdin: Uint8Array | undefined,
+    signal: AbortSignal | undefined,
+  ): Promise<ChildHandle> {
+    this.#checkOpen();
+    const full = this.#socket === undefined ? [...args] : ["--socket", this.#socket, ...args];
+    try {
+      return await this.#runner.start({
+        args: full,
+        cwd: this.#cwd,
+        env: this.#env,
+        stdin,
+        signal,
+      });
+    } catch (error) {
+      if (error instanceof StartFailure) {
+        throw new ObeyError(
+          compact({
+            code: error.code,
+            operation: "start",
+            message: error.message,
+            cause: error.cause,
+          }),
+        );
+      }
+      throw fromFailure("start", error, "command_error");
+    }
+  }
+
+  #identity(): string {
+    try {
+      return executableIdentity(this.#binary);
+    } catch (cause) {
+      throw new ObeyError({
+        code: "binary_not_found",
+        operation: "capabilities",
+        cause: cause instanceof ExecutableError ? (cause.cause ?? cause) : cause,
+      });
+    }
+  }
+
+  async #capabilities(refresh: boolean, options: CallOptions | undefined): Promise<Capabilities> {
+    const signal = signalOf(options, "capabilities");
+    this.#checkOpen();
+    const identity = this.#identity();
+    if (!refresh && this.#cache?.identity === identity) {
+      return this.#cache.value;
+    }
+    let probe = this.#probe;
+    if (probe === undefined || probe.identity !== identity || probe.controller.signal.aborted) {
+      probe = this.#startProbe(identity);
+    }
+    return this.#join(probe, signal);
+  }
+
+  /** Waits on a shared probe; the probe stops only when every waiter has gone. */
+  #join(probe: Probe, signal: AbortSignal | undefined): Promise<Capabilities> {
+    probe.waiters++;
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const leave = () => {
+        settled = true;
+        probe.waiters--;
+        signal?.removeEventListener("abort", onAbort);
+      };
+      const onAbort = () => {
+        if (settled || signal === undefined) {
+          return;
+        }
+        leave();
+        if (probe.waiters === 0) {
+          probe.controller.abort(signal.reason);
+        }
+        reject(abortError("capabilities", signal));
+      };
+      signal?.addEventListener("abort", onAbort, { once: true });
+      probe.promise.then(
+        (value) => {
+          if (!settled) {
+            leave();
+            resolve(value);
+          }
+        },
+        (error: unknown) => {
+          if (!settled) {
+            leave();
+            reject(error);
+          }
+        },
+      );
+    });
+  }
+
+  #startProbe(identity: string): Probe {
+    const controller = new AbortController();
+    const ms = timing.unaryTimeoutMs;
+    const timer = setTimeout(
+      () =>
+        controller.abort(new DOMException(`capability probe exceeded ${ms} ms`, "TimeoutError")),
+      ms,
+    );
+    const probe: Probe = { identity, controller, promise: Promise.resolve() as never, waiters: 0 };
+    probe.promise = this.#runProbe(identity, controller.signal).finally(() => {
+      clearTimeout(timer);
+      if (this.#probe === probe) {
+        this.#probe = undefined;
+      }
+    });
+    probe.promise.catch(() => {});
+    this.#probe = probe;
+    return probe;
+  }
+
+  /** `obey doctor --json` (Go Client.capabilities); a nonzero health exit is still valid. */
+  async #runProbe(identity: string, signal: AbortSignal): Promise<Capabilities> {
+    const child = await this.#start(CAPABILITY_PROBE_ARGS, undefined, signal);
+    let document = "";
+    let bytes = 0;
+    for (;;) {
+      const record = await child.drainNext();
+      if (record === undefined) {
+        break;
+      }
+      bytes += utf8Length(record) + 1;
+      if (bytes > this.#limits.maxRecordBytes) {
+        child.cancel({ kind: "output_limit" });
+        await child.close();
+        throw new ObeyError({ code: "output_limit", operation: "capabilities" });
+      }
+      document += `${record}\n`;
+    }
+    const out = await child.wait();
+    if (
+      out.abort !== undefined ||
+      out.outputLimit === true ||
+      out.exitCode < 0 ||
+      out.failure !== undefined
+    ) {
+      const code = out.abort ?? (out.outputLimit === true ? "output_limit" : "command_error");
+      throw new ObeyError(
+        compact({
+          code,
+          operation: "capabilities",
+          exitCode: out.exitCode,
+          stderrTail: out.stderrTail,
+          cause: outcomeCause(out),
+        }),
+      );
+    }
+    let capabilities: Capabilities;
+    try {
+      capabilities = decodeCapabilities(document);
+    } catch (error) {
+      throw new ObeyError(
+        compact({
+          code: "unsupported_protocol",
+          operation: "capabilities",
+          message: error instanceof Error ? error.message : undefined,
+          exitCode: out.exitCode,
+          stderrTail: out.stderrTail,
+          cause: error,
+        }),
+      );
+    }
+    this.#cache = { identity, value: capabilities };
+    return capabilities;
+  }
+
+  /** Go requireProtocol: one discovery refresh on a miss, never a retry of the operation. */
+  async #requireProtocol(
+    key: string,
+    name: string,
+    version: number,
+    signal: AbortSignal | undefined,
+  ): Promise<void> {
+    if (supports(await this.capabilities(withSignal(signal)), key, name, version)) {
+      return;
+    }
+    if (supports(await this.refreshCapabilities(withSignal(signal)), key, name, version)) {
+      return;
+    }
+    throw new ObeyError({
+      code: "unsupported_protocol",
+      operation: key,
+      protocol: { name, version },
+    });
+  }
+
+  /** Go machineDocument: a finite, validated record document bounded to 30 s. */
+  async #machineDocument(
+    args: readonly string[],
+    operation: string,
+    name: string,
+    signal: AbortSignal | undefined,
+  ): Promise<Envelope[]> {
+    const bound = bounded(signal, timing.unaryTimeoutMs);
+    try {
+      const child = await this.#start(args, undefined, bound.signal);
+      const decoder = new Decoder({ protocol: name, version: 1 });
+      const records: Envelope[] = [];
+      const retained = new Set<string>();
+      let parseError: unknown;
+      let invalidRaw: string | undefined;
+      for (;;) {
+        const raw = await child.drainNext();
+        if (raw === undefined) {
+          break;
+        }
+        if (parseError !== undefined) {
+          continue;
+        }
+        let record: Envelope;
+        try {
+          record = decoder.addWithValidation(raw);
+        } catch (error) {
+          parseError = error;
+          invalidRaw = raw;
+          child.cancel({ kind: "failure", error });
+          continue;
+        }
+        const key =
+          record.type === "session_created" || record.type === "terminal"
+            ? record.type
+            : record.type === "event" && RETAINED.has(record.payloadType)
+              ? record.payloadType
+              : "";
+        if (key !== "") {
+          if (retained.has(key)) {
+            parseError = new ProtocolFailure("protocol_error", "duplicate finite response");
+            invalidRaw = raw;
+            child.cancel({ kind: "failure", error: parseError });
+            continue;
+          }
+          retained.add(key);
+          records.push(record);
+        }
+      }
+      const out = await child.wait();
+      let finishError = parseError;
+      if (finishError === undefined) {
+        try {
+          decoder.finish(out.exitCode);
+        } catch (error) {
+          finishError = error;
+        }
+      }
+      const transport =
+        out.abort !== undefined || out.outputLimit === true || out.failure !== undefined;
+      const contextOnly =
+        out.abort !== undefined && out.outputLimit !== true && out.failure === undefined;
+      if (finishError === undefined && out.exitCode === 0 && (!transport || contextOnly)) {
+        return records;
+      }
+      if (out.outputLimit === true || finishError === undefined) {
+        throw this.#invocationError(operation, out);
+      }
+      if (out.abort !== undefined && parseError === undefined && !decoder.terminal) {
+        throw new ObeyError(
+          compact({
+            code: out.abort,
+            operation,
+            cause: out.abortReason,
+            exitCode: out.exitCode,
+            stderrTail: out.stderrTail,
+          }),
+        );
+      }
+      throw protocolCallError(operation, name, finishError, out, invalidRaw);
+    } finally {
+      bound.dispose();
+    }
+  }
+
+  /** Go invocationError; a command_error also drops the cached capabilities. */
+  #invocationError(operation: string, out: ProcessOutcome): ObeyError {
+    const code = out.outputLimit === true ? "output_limit" : (out.abort ?? "command_error");
+    if (code === "command_error") {
+      this.#cache = undefined;
+    }
+    return new ObeyError(
+      compact({
+        code,
+        operation,
+        exitCode: out.exitCode,
+        stderrTail: out.stderrTail,
+        cause: outcomeCause(out),
+      }),
+    );
+  }
+}
+
+/** Go protocolCallError: the CLI's own error record, when validated, supplies the fields. */
+function protocolCallError(
+  operation: string,
+  name: string,
+  cause: unknown,
+  out: ProcessOutcome,
+  invalidRaw: string | undefined,
+): ObeyError {
+  const failure = cause instanceof ProtocolFailure ? cause : undefined;
+  let code = failure?.code ?? "protocol_error";
+  if (code === "canceled" && out.abort === "timeout") {
+    code = "timeout";
+  }
+  const record = failure?.record;
+  return new ObeyError(
+    compact({
+      code,
+      operation,
+      message: cause instanceof Error ? cause.message : undefined,
+      cause,
+      protocol: { name, version: 1 },
+      exitCode: out.exitCode,
+      stderrTail: out.stderrTail,
+      daemonCode: record?.daemonCode,
+      grpcCode: record === undefined ? undefined : nonEmpty(record.grpcCode),
+      details: record?.details,
+      rawRecord: invalidRaw ?? record?.raw,
+      acceptanceIndeterminate: record?.acceptanceIndeterminate,
+      requestedSessionId: record === undefined ? undefined : nonEmpty(record.requestedSessionId),
+      observedSessionId: record === undefined ? undefined : nonEmpty(record.observedSessionId),
+      targetTurnId: record === undefined ? undefined : nonEmpty(record.targetTurnId),
+      callId: record === undefined ? undefined : nonEmpty(record.callId),
+      decisionIndeterminate: record?.decisionIndeterminate,
+      diagnostics:
+        record === undefined
+          ? undefined
+          : [
+              compact({
+                code: record.code,
+                message: record.message,
+                severity: record.severity,
+                daemonCode: record.daemonCode,
+                details: record.details,
+              }),
+            ],
+    }),
+  );
+}

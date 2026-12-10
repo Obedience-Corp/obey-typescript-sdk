@@ -1,5 +1,5 @@
 import { DEFAULT_BYTES, Decoder } from "./decoder.ts";
-import type { Envelope } from "./envelope.ts";
+import { decodeEnvelope, type Envelope } from "./envelope.ts";
 import { ObeyError } from "./errors.ts";
 import { ProtocolFailure } from "./failure.ts";
 import { projectRecord } from "./payload.ts";
@@ -54,6 +54,36 @@ export class ResultBuilder {
     this.decoder = new Decoder({ protocol, version });
     this.#protocol = Object.freeze({ name: protocol, version });
     this.#maxBytes = maxResultBytes === 0 ? DEFAULT_BYTES : maxResultBytes;
+  }
+
+  /** Exact text of the record that failed add, if one did. */
+  get failedRaw(): string | undefined {
+    return this.#failedRaw;
+  }
+
+  /**
+   * After a protocol failure, keeps only a matching cleanup confirmation from the remaining
+   * records (Go RunStream.drain): no later content or terminal can turn the failure into
+   * success.
+   */
+  confirmCleanup(text: string): void {
+    let r: Envelope;
+    try {
+      r = decodeEnvelope(text, this.decoder.protocol, this.decoder.version);
+    } catch {
+      return;
+    }
+    const d = this.decoder;
+    if (
+      r.type === "terminal" &&
+      d.sessionId !== "" &&
+      r.sessionId === d.sessionId &&
+      (d.campId === "" || r.campId === d.campId) &&
+      (d.turnId === "" || r.turnId === d.turnId) &&
+      r.cleanup !== ""
+    ) {
+      this.#draft.cleanup = r.cleanup;
+    }
   }
 
   /** The projected event for the most recent accepted record. */
