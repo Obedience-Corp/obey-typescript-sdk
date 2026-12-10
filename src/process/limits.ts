@@ -20,6 +20,12 @@ const DEFAULTS: ProcessLimits = {
   shutdownGraceMs: 10_000,
 };
 
+/**
+ * The largest delay setTimeout honors; a larger one fires after 1 ms. Go's time.Duration has
+ * no comparable bound, so a grace period above it is rejected rather than clamped.
+ */
+export const MAX_TIMER_MS = 2_147_483_647;
+
 /** Go Limits.normalized: zero or undefined selects the default, negative is invalid. */
 export function normalizeLimits(limits: Limits | undefined): ProcessLimits {
   if (limits === undefined) {
@@ -37,6 +43,9 @@ export function normalizeLimits(limits: Limits | undefined): ProcessLimits {
     }
     if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
       throw new ProtocolFailure("invalid_options", `${key} must be a non-negative integer`);
+    }
+    if (key === "shutdownGraceMs" && value > MAX_TIMER_MS) {
+      throw new ProtocolFailure("invalid_options", `${key} must be at most ${MAX_TIMER_MS} ms`);
     }
     out[key] = value;
   }

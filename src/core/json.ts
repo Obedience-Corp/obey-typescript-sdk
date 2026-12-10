@@ -16,7 +16,29 @@ export interface JsonObject {
 
 type Reviver = (key: string, value: unknown, context?: { source?: string }) => unknown;
 
+/**
+ * Go's decoder turns an escaped lone surrogate such as "\ud800" into U+FFFD; JSON.parse keeps
+ * it. Decoded strings and keys are made well formed the same way; raw record text is untouched.
+ */
+function wellFormedKeys(value: object): object {
+  const keys = Object.keys(value);
+  if (keys.every((key) => key.isWellFormed())) {
+    return value;
+  }
+  const out: Record<string, unknown> = {};
+  for (const key of keys) {
+    out[key.toWellFormed()] = (value as Record<string, unknown>)[key];
+  }
+  return out;
+}
+
 const keepNumberSource: Reviver = (_key, value, context) => {
+  if (typeof value === "string") {
+    return value.toWellFormed();
+  }
+  if (typeof value === "object" && value !== null && !Array.isArray(value)) {
+    return value instanceof JsonNumber ? value : wellFormedKeys(value);
+  }
   if (typeof value !== "number") {
     return value;
   }
@@ -125,7 +147,7 @@ function locate(text: string, start: number, path: readonly (string | number)[])
     let j = skipWhitespace(text, i + 1);
     while (j < text.length && text.charCodeAt(j) !== 0x7d) {
       const keyEnd = stringEnd(text, j);
-      const key = JSON.parse(text.slice(j, keyEnd)) as string;
+      const key = (JSON.parse(text.slice(j, keyEnd)) as string).toWellFormed();
       j = skipWhitespace(text, skipWhitespace(text, keyEnd) + 1);
       if (key === step) {
         found = j;

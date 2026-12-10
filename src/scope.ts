@@ -1,5 +1,6 @@
 import { type ErrorPatch, isObeyError, ObeyError, withFields } from "./core/errors.ts";
 import { ProtocolFailure } from "./core/failure.ts";
+import { goTrimSpace } from "./core/text.ts";
 import type { SessionRef, TurnRef } from "./core/types.ts";
 import { compact } from "./core/values.ts";
 
@@ -96,8 +97,8 @@ export function sessionRefProblem(ref: SessionRef): string | undefined {
     ref === null ||
     typeof ref.campId !== "string" ||
     typeof ref.sessionId !== "string" ||
-    ref.campId.trim() === "" ||
-    ref.sessionId.trim() === ""
+    goTrimSpace(ref.campId) === "" ||
+    goTrimSpace(ref.sessionId) === ""
   ) {
     return "camp and exact session IDs are required";
   }
@@ -110,7 +111,7 @@ export function turnRefProblem(ref: TurnRef): string | undefined {
   if (session !== undefined) {
     return session;
   }
-  if (typeof ref.turnId !== "string" || ref.turnId.trim() === "") {
+  if (typeof ref.turnId !== "string" || goTrimSpace(ref.turnId) === "") {
     return "exact turn ID is required";
   }
   for (const key of ["idempotencyKey", "clientRef"] as const) {

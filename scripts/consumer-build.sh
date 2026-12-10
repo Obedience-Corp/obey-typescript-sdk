@@ -10,13 +10,15 @@ node --version
 
 tar -C /sdk --exclude=./node_modules --exclude=./dist --exclude=./.git -cf - . | tar -C /tmp/src -xf -
 ln -s /tools/node_modules /tmp/src/node_modules
-(cd /tmp/src && "$tsc" -p tsconfig.build.json)
-(cd /tmp/src && npm pack --silent --offline --cache /tmp/empty-cache --pack-destination /tmp/pack >/tmp/pack/name)
-tarball=/tmp/pack/$(cat /tmp/pack/name)
+# The package's own prepack builds dist/, exactly as npm pack and npm publish do from a clean checkout.
+[ ! -e /tmp/src/dist ] || { echo 'source tree unexpectedly has dist/ before pack' >&2; exit 1; }
+(cd /tmp/src && npm pack --json --offline --cache /tmp/empty-cache --pack-destination /tmp/pack >/tmp/pack/pack.json)
+tarball=/tmp/pack/$(node -p 'require("/tmp/pack/pack.json")[0].filename')
 
 tar -tzf "$tarball" | sed 's|^package/||' | sort >/tmp/pack/actual.txt
 {
   printf '%s\n' package.json README.md LICENSE
+  (cd /tmp/src && find src -name '*.ts')
   (cd /tmp/src/src && find . -name '*.ts' | sed 's|^\./||; s|\.ts$||') | while read -r module; do
     printf 'dist/%s.js\ndist/%s.js.map\ndist/%s.d.ts\ndist/%s.d.ts.map\n' "$module" "$module" "$module" "$module"
   done
@@ -26,11 +28,30 @@ if ! diff -u /tmp/pack/expected.txt /tmp/pack/actual.txt; then
   exit 1
 fi
 mkdir /tmp/pack/unpacked
-tar -C /tmp/pack/unpacked -xzf "$tarball" package/LICENSE package/package.json
+tar -C /tmp/pack/unpacked -xzf "$tarball"
+for required in dist/index.js dist/index.d.ts; do
+  [ -f "/tmp/pack/unpacked/package/$required" ] || { echo "packed tarball lacks $required" >&2; exit 1; }
+done
+# Every source and declaration map must point at a file the package ships.
+node --input-type=module -e '
+import { readFileSync, readdirSync, existsSync } from "node:fs";
+import { join, dirname } from "node:path";
+const root = "/tmp/pack/unpacked/package";
+let maps = 0;
+for (const entry of readdirSync(join(root, "dist"), { recursive: true })) {
+  if (!entry.endsWith(".map")) continue;
+  const file = join(root, "dist", entry);
+  for (const source of JSON.parse(readFileSync(file, "utf8")).sources) {
+    if (!existsSync(join(dirname(file), source))) throw new Error(`${entry} points at missing ${source}`);
+  }
+  maps++;
+}
+console.log(`${maps} source and declaration maps resolve to shipped src/`);
+'
 cmp /sdk/LICENSE /tmp/pack/unpacked/package/LICENSE || { echo 'packed LICENSE differs from the source LICENSE' >&2; exit 1; }
 license=$(node -p 'require("/tmp/pack/unpacked/package/package.json").license')
 [ "$license" = Apache-2.0 ] || { echo "packed package.json license is $license" >&2; exit 1; }
-printf 'packed %s: %s files, only package.json, README.md, LICENSE (Apache-2.0) and dist/\n' "$(basename "$tarball")" "$(wc -l </tmp/pack/actual.txt | tr -d ' ')"
+printf 'packed %s from a tree with no dist/: %s files, only package.json, README.md, LICENSE (Apache-2.0), dist/ and src/\n' "$(basename "$tarball")" "$(wc -l </tmp/pack/actual.txt | tr -d ' ')"
 
 cp "$tarball" /tmp/work/sdk.tgz
 mkdir /tmp/work/basic
@@ -48,6 +69,17 @@ ln -s /tools/node_modules/@types/node node_modules/@types/node
 ln -s /tools/node_modules/undici-types node_modules/undici-types
 "$tsc" -p tsconfig.json
 printf 'strict consumer type-check passed (skipLibCheck false, @types/node)\n'
+# The same strict consumer under each module resolution mode.
+for mode in "node16 node16" "nodenext nodenext" "esnext bundler"; do
+  set -- $mode
+  "$tsc" -p tsconfig.json --module "$1" --moduleResolution "$2"
+  printf 'type-check passed with module %s, moduleResolution %s\n' "$1" "$2"
+done
+if node10=$("$tsc" -p tsconfig.json --module commonjs --moduleResolution node10 2>&1); then
+  printf 'type-check passed with moduleResolution node10\n'
+else
+  printf 'moduleResolution node10 rejected by TypeScript %s: %s\n' "$("$tsc" --version | cut -d" " -f2)" "$(printf '%s' "$node10" | head -1)"
+fi
 
 cat >/tmp/work/plan.json <<'PLAN'
 {
