@@ -9,7 +9,7 @@ function unsupported(message: string, cause?: unknown): ProtocolFailure {
 }
 
 /**
- * Decodes `obey doctor --json --capabilities-only` (Go DecodeDoctor). Every malformed
+ * Decodes the `obey doctor --json` document (Go DecodeDoctor). Every malformed
  * document is unsupported_protocol: the CLI cannot be negotiated with.
  */
 export function decodeCapabilities(text: string): Capabilities {

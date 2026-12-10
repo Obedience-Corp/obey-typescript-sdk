@@ -165,6 +165,7 @@ test("concurrent first calls share one capability probe; a changed executable is
   const all = await Promise.all(Array.from({ length: 5 }, () => c.capabilities()));
   assert.ok(all.every((caps) => caps === all[0]));
   assert.equal(f.invocations().length, 1);
+  assert.deepEqual(f.invocations()[0]?.args, ["doctor", "--json"]);
   await c.capabilities();
   assert.equal(f.invocations().length, 1);
   utimesSync(binary, new Date(), new Date(Date.now() + 5000));

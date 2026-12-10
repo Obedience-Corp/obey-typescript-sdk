@@ -62,6 +62,9 @@ export interface RunOptions extends SessionOptions {
   readonly signal?: AbortSignal;
 }
 
+/** The capability probe argv, as Go Client.capabilities spawns it (pkg/obey/client.go). */
+export const CAPABILITY_PROBE_ARGS: readonly string[] = Object.freeze(["doctor", "--json"]);
+
 /** Bounds for finite commands (Go unaryTimeout). Not exported from the package root. */
 export const timing = { unaryTimeoutMs: 30_000 };
 const RETAINED = new Set([
@@ -474,7 +477,7 @@ export class ObeyClient implements AsyncDisposable {
 
   /** `obey doctor --json` (Go Client.capabilities); a nonzero health exit is still valid. */
   async #runProbe(identity: string, signal: AbortSignal): Promise<Capabilities> {
-    const child = await this.#start(["doctor", "--json"], undefined, signal);
+    const child = await this.#start(CAPABILITY_PROBE_ARGS, undefined, signal);
     let document = "";
     let bytes = 0;
     for (;;) {
