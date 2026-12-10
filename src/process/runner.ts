@@ -3,24 +3,8 @@ import { NdjsonSplitter } from "../core/ndjson.ts";
 import type { ProcessOutcome } from "../core/result.ts";
 import { utf8Length } from "../core/text.ts";
 import { compact } from "../core/values.ts";
+import { abortCause, type CancelCause, CanceledRead, type RecordSource } from "./cancel.ts";
 import type { ProcessLimits } from "./limits.ts";
-
-/** Why a child was asked to stop. The first cause wins, as with Go's context cause. */
-export type CancelCause =
-  | { readonly kind: "abort"; readonly abort: "canceled" | "timeout"; readonly reason: unknown }
-  | { readonly kind: "output_limit" }
-  | { readonly kind: "failure"; readonly error: unknown };
-
-/** next() was interrupted by cancellation before the child finished. */
-export class CanceledRead extends Error {
-  readonly reason: CancelCause;
-
-  constructor(reason: CancelCause) {
-    super("process canceled");
-    this.name = "CanceledRead";
-    this.reason = reason;
-  }
-}
 
 export type StartFailureCode =
   | "closed_client"
@@ -37,15 +21,6 @@ export class StartFailure extends Error {
     this.name = "StartFailure";
     this.code = code;
   }
-}
-
-export function abortCause(signal: AbortSignal): CancelCause {
-  const reason: unknown = signal.reason;
-  const timeout =
-    typeof reason === "object" &&
-    reason !== null &&
-    (reason as { name?: unknown }).name === "TimeoutError";
-  return { kind: "abort", abort: timeout ? "timeout" : "canceled", reason };
 }
 
 export interface StartRequest {
@@ -86,7 +61,7 @@ export class Runner {
       throw new StartFailure("closed_client", "process runner closed");
     }
     if (request.signal?.aborted === true) {
-      const cause = abortCause(request.signal) as Extract<CancelCause, { kind: "abort" }>;
+      const cause = abortCause(request.signal);
       throw new StartFailure(cause.abort, "aborted before start", cause.reason);
     }
     let child: ChildProcessWithoutNullStreams;
@@ -126,7 +101,7 @@ export class Runner {
  * stdout backpressure; after cancellation the same reader spools into a bounded shutdown
  * buffer so the CLI's cleanup confirmation is kept. The outcome resolves on `close`.
  */
-export class ChildHandle {
+export class ChildHandle implements RecordSource {
   readonly started: Promise<void>;
   readonly #child: ChildProcessWithoutNullStreams;
   readonly #limits: ProcessLimits;
@@ -335,14 +310,20 @@ export class ChildHandle {
     if (this.#discarding) {
       return;
     }
-    let records: string[];
-    try {
-      records = this.#splitter.push(chunk);
-    } catch {
-      this.#limitReached();
-      return;
+    let start = 0;
+    while (start < chunk.length && !this.#discarding) {
+      const newline = chunk.indexOf(0x0a, start);
+      const end = newline < 0 ? chunk.length : newline + 1;
+      let records: string[];
+      try {
+        records = this.#splitter.push(chunk.subarray(start, end));
+      } catch {
+        this.#limitReached();
+        return;
+      }
+      this.#acceptAll(records);
+      start = end;
     }
-    this.#acceptAll(records);
   }
 
   #onEnd(): void {

@@ -4,6 +4,7 @@ import { chmodSync, copyFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
+import { timing } from "../../src/client.ts";
 import { isObeyError, ObeyClient, type ObeyError } from "../../src/index.ts";
 import {
   alive,
@@ -336,6 +337,7 @@ test("a record over maxRecordBytes is output_limit", async () => {
   );
   const error = await obeyError(c.runPrompt("hi", { provider: "p", model: "m" }));
   assert.equal(error.code, "output_limit");
+  assert.equal(error.session?.sessionId, "s1");
   await c.close();
 });
 
@@ -405,4 +407,54 @@ test("after close the Node.js process has no active handles left and exits on it
     [],
   );
   assert.deepEqual(report.foreign, []);
+});
+
+test("an abort while negotiating with the daemon is canceled with the reason; run is never spawned", async () => {
+  const { client: c, fake: f } = client({
+    doctor: { lines: [doctor(RUN_V2)] },
+    status: { hang: true },
+    run: { lines: V1 },
+  });
+  const controller = new AbortController();
+  const reason = new Error("user stopped");
+  setTimeout(() => controller.abort(reason), 300);
+  const error = await obeyError(
+    c.runPrompt("hi", { provider: "p", model: "m", camp: "c1", signal: controller.signal }),
+  );
+  assert.equal(error.code, "canceled");
+  assert.equal(error.cause, reason);
+  assert.deepEqual(
+    f.invocations().map((i) => i.command),
+    ["doctor", "status"],
+  );
+  await c.close();
+});
+
+test("the SDK's own bound on finite commands is timeout with a TimeoutError", async () => {
+  const saved = timing.unaryTimeoutMs;
+  timing.unaryTimeoutMs = 300;
+  try {
+    const { client: c } = client({ doctor: { lines: [doctor(RUN_V2)] }, status: { hang: true } });
+    await c.capabilities();
+    const error = await obeyError(c.status());
+    assert.equal(error.code, "timeout");
+    assert.equal((error.cause as Error).name, "TimeoutError");
+    await c.close();
+  } finally {
+    timing.unaryTimeoutMs = saved;
+  }
+});
+
+test("a doctor document without capabilities is unsupported_protocol before any run", async () => {
+  const { client: c, fake: f } = client({
+    doctor: { lines: [JSON.stringify({ schema: "obey.doctor", version: 1, status: "pass" })] },
+    run: { lines: V1 },
+  });
+  const error = await obeyError(c.runPrompt("hi", { provider: "p", model: "m" }));
+  assert.equal(error.code, "unsupported_protocol");
+  assert.deepEqual(
+    f.invocations().map((i) => i.command),
+    ["doctor"],
+  );
+  await c.close();
 });

@@ -3,7 +3,7 @@ import { ProtocolFailure } from "./core/failure.ts";
 import type { ResultBuilder } from "./core/result.ts";
 import type { ObeyEvent, Result, StreamFidelity } from "./core/types.ts";
 import { compact, nonEmpty } from "./core/values.ts";
-import { type CancelCause, CanceledRead, type ChildHandle } from "./process/runner.ts";
+import { type CancelCause, CanceledRead, type RecordSource } from "./process/cancel.ts";
 
 function misuse(): ObeyError {
   return new ObeyError({
@@ -20,7 +20,7 @@ function misuse(): ObeyError {
  */
 export class RunStream implements AsyncIterable<ObeyEvent>, AsyncDisposable {
   readonly fidelity: StreamFidelity;
-  readonly #process: ChildHandle;
+  readonly #process: RecordSource;
   readonly #builder: ResultBuilder;
   #iterated = false;
   #active = false;
@@ -29,7 +29,7 @@ export class RunStream implements AsyncIterable<ObeyEvent>, AsyncDisposable {
   #settled: { readonly result?: Result; readonly error?: ObeyError } | undefined;
 
   /** @internal Created by ObeyClient.streamPrompt. */
-  constructor(process: ChildHandle, builder: ResultBuilder, fidelity: StreamFidelity) {
+  constructor(process: RecordSource, builder: ResultBuilder, fidelity: StreamFidelity) {
     this.#process = process;
     this.#builder = builder;
     this.fidelity = fidelity;

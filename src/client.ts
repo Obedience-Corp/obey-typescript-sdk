@@ -29,9 +29,10 @@ import type {
 } from "./core/types.ts";
 import { compact, nonEmpty } from "./core/values.ts";
 import { AttachmentError, validateSendFiles } from "./process/attachments.ts";
+import { abortCause } from "./process/cancel.ts";
 import { ExecutableError, executableIdentity, resolveExecutable } from "./process/executable.ts";
 import { normalizeLimits, type ProcessLimits } from "./process/limits.ts";
-import { abortCause, type ChildHandle, Runner, StartFailure } from "./process/runner.ts";
+import { type ChildHandle, Runner, StartFailure } from "./process/runner.ts";
 import { RunStream } from "./stream.ts";
 
 export interface ClientOptions {
@@ -61,7 +62,8 @@ export interface RunOptions extends SessionOptions {
   readonly signal?: AbortSignal;
 }
 
-const UNARY_TIMEOUT_MS = 30_000;
+/** Bounds for finite commands (Go unaryTimeout). Not exported from the package root. */
+export const timing = { unaryTimeoutMs: 30_000 };
 const RETAINED = new Set([
   "local.v1.PingResponse",
   "local.v1.RespondApprovalResponse",
@@ -96,7 +98,7 @@ function fromFailure(operation: string, error: unknown, fallback = "protocol_err
 }
 
 function abortError(operation: string, signal: AbortSignal): ObeyError {
-  const cause = abortCause(signal) as { abort: "canceled" | "timeout"; reason: unknown };
+  const cause = abortCause(signal);
   return new ObeyError({ code: cause.abort, operation, cause: cause.reason });
 }
 
@@ -452,12 +454,11 @@ export class ObeyClient implements AsyncDisposable {
 
   #startProbe(identity: string): Probe {
     const controller = new AbortController();
+    const ms = timing.unaryTimeoutMs;
     const timer = setTimeout(
       () =>
-        controller.abort(
-          new DOMException(`capability probe exceeded ${UNARY_TIMEOUT_MS} ms`, "TimeoutError"),
-        ),
-      UNARY_TIMEOUT_MS,
+        controller.abort(new DOMException(`capability probe exceeded ${ms} ms`, "TimeoutError")),
+      ms,
     );
     const probe: Probe = { identity, controller, promise: Promise.resolve() as never, waiters: 0 };
     probe.promise = this.#runProbe(identity, controller.signal).finally(() => {
@@ -553,7 +554,7 @@ export class ObeyClient implements AsyncDisposable {
     name: string,
     signal: AbortSignal | undefined,
   ): Promise<Envelope[]> {
-    const bound = bounded(signal, UNARY_TIMEOUT_MS);
+    const bound = bounded(signal, timing.unaryTimeoutMs);
     try {
       const child = await this.#start(args, undefined, bound.signal);
       const decoder = new Decoder({ protocol: name, version: 1 });
@@ -613,6 +614,17 @@ export class ObeyClient implements AsyncDisposable {
       }
       if (out.outputLimit === true || finishError === undefined) {
         throw this.#invocationError(operation, out);
+      }
+      if (out.abort !== undefined && parseError === undefined && !decoder.terminal) {
+        throw new ObeyError(
+          compact({
+            code: out.abort,
+            operation,
+            cause: out.abortReason,
+            exitCode: out.exitCode,
+            stderrTail: out.stderrTail,
+          }),
+        );
       }
       throw protocolCallError(operation, name, finishError, out, invalidRaw);
     } finally {
