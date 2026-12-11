@@ -5,10 +5,10 @@
 SDK source `a6151b2f4b5276d6b66b9184f9501376d8d0fe47` ran natively on macOS
 26.5 (build 25F71), arm64, with Node.js v24.12.0. No container was involved.
 
-| Component | Version      | Provenance                                                                                                    |
-| --------- | ------------ | ------------------------------------------------------------------------------------------------------------- |
-| Obey CLI  | 0.12.0       | Obey installer, commit `fe532c26`, SHA-256 `ce007805e6cd7fe83391fa4d72a307bb6a64b834710729fca756878a931bc4cf` |
-| Daemon    | 0.13.0-dirty | already running on the host; not restarted or reconfigured                                                    |
+| Component | Version           | Provenance                                                                                                    |
+| --------- | ----------------- | ------------------------------------------------------------------------------------------------------------- |
+| Obey CLI  | 0.12.0            | Obey installer, commit `fe532c26`, SHA-256 `ce007805e6cd7fe83391fa4d72a307bb6a64b834710729fca756878a931bc4cf` |
+| Daemon    | development build | already running on the host; not restarted or reconfigured                                                    |
 
 - **Process lane.** Unit 86/86 and conformance 71/71 (68 fixtures match the
   manifest), then the process suite against the fake `obey` three times,
@@ -19,7 +19,8 @@ SDK source `a6151b2f4b5276d6b66b9184f9501376d8d0fe47` ran natively on macOS
   to exit on its own.
 - **Capabilities and status.** The 0.12.0 CLI advertised 13 protocols,
   session run v1 and v2 among them, and no session timers. `status()` read
-  version `0.13.0-dirty` from `daemon_version` and 19 daemon features.
+  a non-empty version from `daemon_version` (a development build string) and
+  19 daemon features.
 - **Discovery.** Seven providers listed, each with `onDevice` undefined, as
   expected from a CLI that predates the field. `models` answered for every
   provider; two reported `timeout` and `authentication_failed` as typed

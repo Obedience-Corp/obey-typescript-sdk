@@ -193,9 +193,8 @@ installed Obey cannot serve rejects with `unsupported_protocol` or
 | 0.12.0 and later             | One-shot prompts with live events, discovery, sessions and controls                        |
 | Advertising `session_timers` | Session timers: v1 for `timerOwner`, v2 for `timerPromptsToClient`; 0.13.0 advertises both |
 
-Platforms: tested on Linux. macOS uses the same code path but has not had a
-native lifecycle run. Windows is unverified: one-shot prompts may work, but
-graceful shutdown is unsupported.
+Platforms: tested on Linux and on macOS 26.5 arm64. Windows is unverified:
+one-shot prompts may work, but graceful shutdown is unsupported.
 
 Behavior follows the [Obey Go SDK](https://github.com/Obedience-Corp/obey-go-sdk),
 whose conformance corpus is vendored in `test/conformance/`. The Python SDK,
