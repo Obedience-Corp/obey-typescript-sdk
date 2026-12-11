@@ -29,6 +29,11 @@ locked development dependencies, packs it (`prepack` builds `dist/`), checks
 the packed files, and runs `npm publish --dry-run`. It prints the publish
 command and never publishes or logs in.
 
+Once the version in `package.json` is on npm, the dry run fails with "You
+cannot publish over the previously published versions" after the package
+check passes. That is expected on `main` between releases; it passes again
+after the next version bump.
+
 ## Publish
 
 You need to be logged in to npm (`npm login`) as an owner of the
