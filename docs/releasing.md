@@ -53,12 +53,20 @@ check the result from a clean directory with
 npm versions are immutable. To correct a published release, fix `main` and
 publish a new version; deprecate the bad one with `npm deprecate` if needed.
 
-## README banner
+## README links and banner
 
-npm does not ship `docs/`, so the README loads its banner from
-`https://raw.githubusercontent.com/Obedience-Corp/obey-typescript-sdk/main/docs/images/banner.jpg`.
-That URL only serves the image once the repository is public; until then the
-banner is a broken image on npm and for anyone without access.
+The README uses relative paths for the banner (`docs/images/banner.jpg`) and for
+its links to `docs/`, `examples/` and LICENSE. GitHub renders them for anyone
+who can see the repository. npm does not ship `docs/` or `examples/`; when
+npmjs.com renders the README it rewrites relative paths from the `repository`
+field. Observed on the chalk package page: `media/logo.svg` became
+`https://raw.githubusercontent.com/chalk/chalk/HEAD/media/logo.svg` and relative
+links became `https://github.com/chalk/chalk/blob/HEAD/...`. For this package the
+banner becomes
+`https://raw.githubusercontent.com/Obedience-Corp/obey-typescript-sdk/HEAD/docs/images/banner.jpg`,
+which only serves once the repository is public. Until then the npm page shows a
+broken banner and the relative links lead to a 404. The npm version badge reads
+"not found" until the first publish.
 
 ## Provenance
 

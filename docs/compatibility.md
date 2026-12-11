@@ -1,6 +1,6 @@
 # Compatibility
 
-Status: 0.3.0, a 0.x release. The process layer and client are tested against a fake
+Status: 0.3.1, a 0.x release. The process layer and client are tested against a fake
 `obey` executable in a container (`just test process`). The installed-release
 lane (`just test installed`) runs the packed SDK against stable Obey installed
 by released Festival; see [integration evidence](integration-evidence.md).
@@ -13,11 +13,11 @@ by released Festival; see [integration evidence](integration-evidence.md).
 | Discovery          | `obey doctor --json --capabilities-only`, then `obey.providers.list`/`models`/`check` version 1                                                 |
 | Sessions           | `obey.session.create`/`send`/`attach`/`approve`/`stop`, `obey.turn.cancel`, `obey.observe` version 1; reads need `obey.machine.error` version 1 |
 | Session timers     | `obey.session.timers` version 1 for `timerOwner`, `timers` and `cancelTimer`; version 2 for `timerPromptsToClient`                              |
-| Behavior reference | `obey-go-sdk` v0.3.0                                                                                                                            |
-| Conformance corpus | `obey-go-sdk` commit `4277561a9d25c01b0be8760964e6f082ec0b3a62`, 68 fixtures, no `corpus_version` yet                                           |
+| Behavior reference | `obey-go-sdk` v0.3.1                                                                                                                            |
+| Conformance corpus | `obey-go-sdk` v0.3.1, commit `fde44475ba2675c2aa36e1780ffbb3bff9492347`, 68 fixtures, no `corpus_version` yet                                   |
 
 `status().version` reads `daemon_version` and falls back to `version`. Obey
-0.13.0 sends only `daemon_version`; the Go SDK v0.3.0 reads only `version`, so its
+0.13.0 sends only `daemon_version`; the Go SDK v0.3.1 reads only `version`, so its
 `DaemonStatus.Version` is empty against that release. The Python SDK makes the
 same choice as this one.
 
@@ -32,12 +32,13 @@ support from a version number.
 | Platform | Process lane                                                                            | Shutdown                                              |
 | -------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------- |
 | Linux    | `node:24-bookworm` container                                                            | SIGTERM, grace period, SIGKILL                        |
-| macOS    | Not run yet                                                                             | Same code path as Linux; unverified                   |
+| macOS    | Native on macOS 26.5 arm64, Node.js v24.12.0                                            | SIGTERM, grace period, SIGKILL                        |
 | Windows  | Not run; the no-graceful-step path is tested on Linux by selecting the Windows contract | Kill after the grace period; cleanup reported unknown |
 
 Verified combinations with a real CLI and daemon:
 
-| SDK candidate | Obey            | Installed by    | Platform    | Result                                  |
-| ------------- | --------------- | --------------- | ----------- | --------------------------------------- |
-| `d475db8`     | 0.13.0 (stable) | Festival 0.3.43 | Linux arm64 | Discovery, one-shot and persistent pass |
-| `4749914`     | 0.13.0 (stable) | Festival 0.3.43 | Linux arm64 | Also timers, approve and cancel pass    |
+| SDK candidate | Obey                            | Installed by    | Platform         | Result                                                                        |
+| ------------- | ------------------------------- | --------------- | ---------------- | ----------------------------------------------------------------------------- |
+| `d475db8`     | 0.13.0 (stable)                 | Festival 0.3.43 | Linux arm64      | Discovery, one-shot and persistent pass                                       |
+| `4749914`     | 0.13.0 (stable)                 | Festival 0.3.43 | Linux arm64      | Also timers, approve and cancel pass                                          |
+| `a6151b2`     | CLI 0.12.0, daemon 0.13.0-dirty | Obey installer  | macOS 26.5 arm64 | Discovery, one-shot, persistent and abort pass; timers unsupported by the CLI |

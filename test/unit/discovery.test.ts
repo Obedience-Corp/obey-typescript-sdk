@@ -213,3 +213,18 @@ test("a machine error document needs a nonzero exit and the exact operation", ()
     kind: "command_error",
   });
 });
+
+// Port of obey-go-sdk v0.3.1 TestDiscoveryProviderOnDevice.
+test("on_device is true, false or absent, and absent stays undefined", () => {
+  const text =
+    '{"schema":"obey.providers.list","version":1,"observed_at":"2026-12-09T00:00:00Z","daemon_version":"0.13.0","providers":[{"id":"local","type":"openai","revision":"r","enabled":true,"health":"unknown","on_device":true},{"id":"remote","type":"http","revision":"r","enabled":true,"health":"unknown","on_device":false},{"id":"old","type":"ollama","revision":"r","enabled":true,"health":"unknown"}],"diagnostics":[]}';
+  const [local, remote, old] = decodeProviderCatalog(text).providers;
+  assert.equal(local?.onDevice, true);
+  assert.equal(remote?.onDevice, false);
+  assert.equal(old?.onDevice, undefined);
+  assert.ok(old !== undefined && !Object.hasOwn(old, "onDevice"));
+  assert.throws(
+    () => decodeProviderCatalog(text.replace('"on_device":true', '"on_device":"yes"')),
+    (error) => error instanceof ProtocolFailure && error.code === "protocol_error",
+  );
+});

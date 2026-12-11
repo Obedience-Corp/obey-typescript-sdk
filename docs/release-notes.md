@@ -1,9 +1,10 @@
-# Obey TypeScript SDK v0.3.0
+# Obey TypeScript SDK v0.3.1
 
-The first published TypeScript SDK, at parity with the Obey Go SDK v0.3.0.
+The first published TypeScript SDK, at parity with the Obey Go SDK v0.3.1.
+Version 0.3.0 was prepared but never published.
 
 ```sh
-npm install @obedience-corp/obey-sdk@0.3.0
+npm install @obedience-corp/obey-sdk@0.3.1
 ```
 
 - One-shot runs: `runPrompt` and `streamPrompt`, with run protocol v2 live
@@ -20,6 +21,10 @@ npm install @obedience-corp/obey-sdk@0.3.0
   `session.cancelTimer` and `timer_fired` events. Timers need an Obey that
   advertises `session_timers` (version 2 for `timerPromptsToClient`); otherwise
   these return `unsupported_protocol` before creating anything.
+- `ProviderInfo.onDevice` reports whether what a provider is sent stays on
+  this machine: a local runtime or OpenAI-compatible server on a loopback
+  address, or Apple's on-device model. It is undefined from an Obey that
+  predates it; treat that as not on device.
 - int64 and uint64 values are `bigint`, so counters and sequences keep full
   precision.
 

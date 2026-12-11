@@ -1,6 +1,6 @@
 {
   "name": "@obedience-corp/obey-sdk",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "TypeScript SDK for the Obey daemon: one-shot prompts, durable sessions, approvals and timers through the installed obey CLI",
   "keywords": [
     "obey",
