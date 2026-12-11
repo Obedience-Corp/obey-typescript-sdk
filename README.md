@@ -3,14 +3,15 @@
 Run agent work through the Obey daemon from Node.js: one-shot prompts, streamed
 activity, and durable sessions that keep running after your process exits.
 
-> **Status: pre-release, in development.** The package is not published to npm
-> and the API may change before 1.0. Today `ObeyClient` has the 0.1, 0.2 and
-> 0.3 surfaces: one-shot runs, capabilities, discovery, durable sessions,
-> turns, approvals, controls, observation and session timers. They are tested
-> against a fake `obey` executable, and discovery, one-shot runs, the
-> persistent create/send/wait/stop path, timers, approve and cancel have passed
-> against stable Obey 0.13.0 installed by released Festival
-> ([evidence](docs/integration-evidence.md)). See [API overview](#api-overview).
+> **Status: 0.3.0.** This is a 0.x release, so the API may change in a minor
+> version before 1.0. It is ESM-only and needs Node.js 24 or later. It is tested
+> on Linux; Windows is unverified. `ObeyClient` covers one-shot runs,
+> capabilities, discovery, durable sessions, turns, approvals, controls,
+> observation and session timers. All of it is tested against a fake `obey`
+> executable, and discovery, one-shot runs, persistent sessions, timers,
+> approve and cancel have passed against stable Obey 0.13.0 installed by
+> released Festival ([evidence](docs/integration-evidence.md)). See
+> [release notes](docs/release-notes.md) and [API overview](#api-overview).
 
 ## What Obey is
 
@@ -116,8 +117,6 @@ Items 1 to 3 need the 0.2 release.
    opaque cursor and write the history wherever you need it.
 
 ## Installation
-
-Planned, once the package is published:
 
 ```sh
 npm install @obedience-corp/obey-sdk
@@ -278,9 +277,9 @@ installed Obey cannot serve rejects with `unsupported_protocol` or
 | 0.12.0 and later             | Everything in 0.1 and 0.2: one-shot prompts with live events, discovery, sessions and controls |
 | Advertising `session_timers` | Session timers: v1 for `timerOwner`, v2 for `timerPromptsToClient`; 0.13.0 advertises both     |
 
-Platforms at first release: Linux is supported, macOS after a native lifecycle
-run, and Windows may load and run one-shot prompts but graceful shutdown is
-unsupported.
+Platforms: tested on Linux. macOS uses the same code path but has not had a
+native lifecycle run. Windows is unverified: one-shot prompts may work, but
+graceful shutdown is unsupported.
 
 Behavior follows the [Obey Go SDK](https://github.com/Obedience-Corp/obey-go-sdk),
 whose conformance corpus is vendored in `test/conformance/`. The Python SDK,
@@ -302,7 +301,10 @@ just test conformance   # verify the corpus manifest, then run every fixture
 just test process       # spawn, backpressure, shutdown and discovery against a fake obey, in Docker
 just test consumer      # pack from a clean tree via prepack, install offline into a strict consumer, run an example, in Docker
 just test installed     # packed SDK against stable Obey installed by released Festival, in Docker (networked)
+just release check      # pack the committed tree, check its files, npm publish --dry-run; never publishes
 ```
+
+Releases are published by hand; see [releasing](docs/releasing.md).
 
 `test/conformance/` is a byte-exact copy of the Go SDK corpus; its source
 commit is in `test/conformance/source.json`. Do not edit fixtures by hand:

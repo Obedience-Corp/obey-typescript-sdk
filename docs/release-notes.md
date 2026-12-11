@@ -1,0 +1,31 @@
+# Obey TypeScript SDK v0.3.0
+
+The first published TypeScript SDK, at parity with the Obey Go SDK v0.3.0.
+
+```sh
+npm install @obedience-corp/obey-sdk@0.3.0
+```
+
+- One-shot runs: `runPrompt` and `streamPrompt`, with run protocol v2 live
+  events when advertised and a final-only fallback otherwise.
+- Capabilities, daemon status and typed provider/model discovery:
+  `capabilities`, `status`, `providers`, `models`, `refreshModels` and
+  `preflight`.
+- Durable sessions: `createSession`, `openSession`, `send` with idempotency
+  keys, `openTurn`, `turn.state`, `turn.wait`, transcripts, `attach` and
+  `observe`.
+- Approvals and controls: `pendingApprovals`, `respondApproval`,
+  `turn.cancel` and `session.stop`.
+- Session timers: `timerOwner`, `timerPromptsToClient`, `session.timers`,
+  `session.cancelTimer` and `timer_fired` events. Timers need an Obey that
+  advertises `session_timers` (version 2 for `timerPromptsToClient`); otherwise
+  these return `unsupported_protocol` before creating anything.
+- int64 and uint64 values are `bigint`, so counters and sequences keep full
+  precision.
+
+ESM-only, Node.js 24+, Apache-2.0, no runtime dependencies. Tested on Linux
+against a fake `obey` and against stable Obey 0.13.0; Windows is unverified.
+This is a 0.x release: the API may change in a minor version.
+
+See [compatibility](compatibility.md) and
+[integration evidence](integration-evidence.md).
