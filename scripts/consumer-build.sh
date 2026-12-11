@@ -15,43 +15,23 @@ ln -s /tools/node_modules /tmp/src/node_modules
 (cd /tmp/src && npm pack --json --offline --cache /tmp/empty-cache --pack-destination /tmp/pack >/tmp/pack/pack.json)
 tarball=/tmp/pack/$(node -p 'require("/tmp/pack/pack.json")[0].filename')
 
-tar -tzf "$tarball" | sed 's|^package/||' | sort >/tmp/pack/actual.txt
-{
-  printf '%s\n' package.json README.md LICENSE
-  (cd /tmp/src && find src -name '*.ts')
-  (cd /tmp/src/src && find . -name '*.ts' | sed 's|^\./||; s|\.ts$||') | while read -r module; do
-    printf 'dist/%s.js\ndist/%s.js.map\ndist/%s.d.ts\ndist/%s.d.ts.map\n' "$module" "$module" "$module" "$module"
-  done
-} | sort >/tmp/pack/expected.txt
-if ! diff -u /tmp/pack/expected.txt /tmp/pack/actual.txt; then
-  echo 'packed file list differs from the expected dist/ set' >&2
-  exit 1
-fi
 mkdir /tmp/pack/unpacked
 tar -C /tmp/pack/unpacked -xzf "$tarball"
-for required in dist/index.js dist/index.d.ts; do
-  [ -f "/tmp/pack/unpacked/package/$required" ] || { echo "packed tarball lacks $required" >&2; exit 1; }
-done
-# Every source and declaration map must point at a file the package ships.
-node --input-type=module -e '
-import { readFileSync, readdirSync, existsSync } from "node:fs";
-import { join, dirname } from "node:path";
-const root = "/tmp/pack/unpacked/package";
-let maps = 0;
-for (const entry of readdirSync(join(root, "dist"), { recursive: true })) {
-  if (!entry.endsWith(".map")) continue;
-  const file = join(root, "dist", entry);
-  for (const source of JSON.parse(readFileSync(file, "utf8")).sources) {
-    if (!existsSync(join(dirname(file), source))) throw new Error(`${entry} points at missing ${source}`);
-  }
-  maps++;
+# The same check prepublishOnly runs before any npm publish.
+(cd /tmp/src && node scripts/check-package.mjs /tmp/pack/unpacked/package)
+printf 'packed %s from a tree with no dist/\n' "$(basename "$tarball")"
+# The guard must refuse a tarball without built code, with a stray file, or marked private.
+refuses() {
+  rm -rf /tmp/pack/bad && cp -R /tmp/pack/unpacked/package /tmp/pack/bad && "$@"
+  if (cd /tmp/src && node scripts/check-package.mjs /tmp/pack/bad >/dev/null 2>&1); then
+    echo "package check accepted a broken tarball: $*" >&2
+    exit 1
+  fi
 }
-console.log(`${maps} source and declaration maps resolve to shipped src/`);
-'
-cmp /sdk/LICENSE /tmp/pack/unpacked/package/LICENSE || { echo 'packed LICENSE differs from the source LICENSE' >&2; exit 1; }
-license=$(node -p 'require("/tmp/pack/unpacked/package/package.json").license')
-[ "$license" = Apache-2.0 ] || { echo "packed package.json license is $license" >&2; exit 1; }
-printf 'packed %s from a tree with no dist/: %s files, only package.json, README.md, LICENSE (Apache-2.0), dist/ and src/\n' "$(basename "$tarball")" "$(wc -l </tmp/pack/actual.txt | tr -d ' ')"
+refuses rm /tmp/pack/bad/dist/index.js
+refuses touch /tmp/pack/bad/.env
+refuses node -e 'const f="/tmp/pack/bad/package.json",p=require(f);p.private=true;require("fs").writeFileSync(f,JSON.stringify(p))'
+printf 'package check refuses missing dist/index.js, an unexpected file and private: true\n'
 
 cp "$tarball" /tmp/work/sdk.tgz
 mkdir /tmp/work/basic
@@ -62,7 +42,10 @@ if [ "$(ls node_modules | grep -v '^\.' )" != "@obedience-corp" ] || [ "$(ls nod
   echo "unexpected consumer dependencies: $(ls -A node_modules)" >&2
   exit 1
 fi
-printf 'installed offline with an empty cache: only @obedience-corp/obey-sdk\n'
+want=$(node -p 'require("/sdk/package.json").version')
+got=$(node -p 'require("./node_modules/@obedience-corp/obey-sdk/package.json").version')
+[ "$got" = "$want" ] || { echo "consumer installed $got, want $want" >&2; exit 1; }
+printf 'installed %s offline with an empty cache: only @obedience-corp/obey-sdk\n' "$got"
 
 mkdir -p node_modules/@types
 ln -s /tools/node_modules/@types/node node_modules/@types/node

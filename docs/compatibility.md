@@ -1,6 +1,6 @@
 # Compatibility
 
-Status: pre-release. The process layer and client are tested against a fake
+Status: 0.3.0, a 0.x release. The process layer and client are tested against a fake
 `obey` executable in a container (`just test process`). The installed-release
 lane (`just test installed`) runs the packed SDK against stable Obey installed
 by released Festival; see [integration evidence](integration-evidence.md).

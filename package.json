@@ -1,9 +1,24 @@
 {
   "name": "@obedience-corp/obey-sdk",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.3.0",
+  "description": "TypeScript SDK for the Obey daemon: one-shot prompts, durable sessions, approvals and timers through the installed obey CLI",
+  "keywords": [
+    "obey",
+    "sdk",
+    "agents",
+    "sessions",
+    "daemon"
+  ],
   "license": "Apache-2.0",
-  "description": "TypeScript SDK for the Obey daemon, driven through the installed obey CLI",
+  "author": "Obedience Corp",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Obedience-Corp/obey-typescript-sdk.git"
+  },
+  "homepage": "https://github.com/Obedience-Corp/obey-typescript-sdk#readme",
+  "bugs": {
+    "url": "https://github.com/Obedience-Corp/obey-typescript-sdk/issues"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -21,8 +36,12 @@
     "node": ">=24"
   },
   "sideEffects": false,
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
-    "prepack": "node -e \"import('node:fs').then((fs) => fs.rmSync('dist', { recursive: true, force: true }))\" && tsc -p tsconfig.build.json"
+    "prepack": "node -e \"import('node:fs').then((fs) => fs.rmSync('dist', { recursive: true, force: true }))\" && tsc -p tsconfig.build.json",
+    "prepublishOnly": "node scripts/check-package.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
