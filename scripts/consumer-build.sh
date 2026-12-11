@@ -81,4 +81,29 @@ output=$(node main.ts /fake/fake-obey.mjs /tmp/work/plan.json)
 printf 'example output: %s\n' "$output"
 expected='{"protocols":["session_run"],"text":"Done","cachedTokens":"9007199254740993","kinds":["session_created","completion","activity","terminal"],"providers":["profile-a"],"closedCode":"closed_client"}'
 [ "$output" = "$expected" ] || { echo "unexpected example output, want $expected" >&2; exit 1; }
+
+# Every README sample and every file in examples/: strict type-check against the installed
+# package, then run against the fake obey placed on PATH as `obey`.
+cp -R /sdk/examples /tmp/work/basic/examples
+cp /sdk/test/consumer/examples/tsconfig.json /tmp/work/basic/tsconfig.samples.json
+samples=$(node /sdk/test/consumer/examples/readme-samples.mjs /sdk/README.md /tmp/work/basic/readme)
+"$tsc" -p tsconfig.samples.json
+printf 'type-checked %s README samples and %s examples\n' "$samples" "$(ls examples/*.ts | wc -l | tr -d ' ')"
+node /sdk/test/consumer/examples/plan.ts >/tmp/work/samples-plan.json
+mkdir -p /tmp/bin
+printf '#!/bin/sh\nexec node /fake/fake-obey.mjs "$@"\n' >/tmp/bin/obey
+chmod +x /tmp/bin/obey
+run_sample() {
+  out=$(PATH=/tmp/bin:$PATH FAKE_OBEY_PLAN=/tmp/work/samples-plan.json OBEY_CAMP=c1 OBEY_PROVIDER=p OBEY_MODEL=m \
+    JOB_STATE=/tmp/work/job.json node "$1") || { echo "$1 failed: $out" >&2; exit 1; }
+  printf '  %s: %s\n' "$1" "$(printf '%s' "$out" | tr '\n' '|')"
+}
+for sample in readme/*.ts examples/*.ts; do
+  run_sample "$sample"
+done
+# A restarted job reopens its saved session and resends with its saved key.
+printf '{"prompt":"p","key":"saved-key","session":{"campId":"c1","sessionId":"s1"}}' >/tmp/work/job.json
+run_sample examples/durable-job.ts
+[ ! -e /tmp/work/job.json ] || { echo 'durable-job left its state behind' >&2; exit 1; }
+printf 'ran every README sample and example against the fake obey\n'
 printf 'consumer lane passed\n'

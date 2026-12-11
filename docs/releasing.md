@@ -53,6 +53,13 @@ check the result from a clean directory with
 npm versions are immutable. To correct a published release, fix `main` and
 publish a new version; deprecate the bad one with `npm deprecate` if needed.
 
+## README banner
+
+npm does not ship `docs/`, so the README loads its banner from
+`https://raw.githubusercontent.com/Obedience-Corp/obey-typescript-sdk/main/docs/images/banner.jpg`.
+That URL only serves the image once the repository is public; until then the
+banner is a broken image on npm and for anyone without access.
+
 ## Provenance
 
 Provenance attestations (`npm publish --provenance`) need a supported CI
