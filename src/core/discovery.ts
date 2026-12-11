@@ -36,6 +36,13 @@ export interface ProviderInfo {
   readonly health: CheckState;
   readonly modelDiscovery?: boolean;
   readonly modelRefresh?: boolean;
+  /**
+   * Whether what the provider is sent stays on this machine: a local runtime or
+   * OpenAI-compatible server on a loopback address, or Apple's on-device model. It describes
+   * the endpoint Obey calls, not where a loopback proxy forwards. Undefined from an Obey that
+   * predates the field; treat that as not on device.
+   */
+  readonly onDevice?: boolean;
 }
 
 export interface ProviderCatalog extends CatalogMetadata {
@@ -219,6 +226,7 @@ export function decodeProviderCatalog(text: string): ProviderCatalog {
         health: str(p, "health"),
         modelDiscovery: optBool(p, "model_discovery"),
         modelRefresh: optBool(p, "model_refresh"),
+        onDevice: optBool(p, "on_device"),
       }) as ProviderInfo,
     };
   });

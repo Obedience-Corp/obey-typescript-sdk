@@ -80,7 +80,9 @@ soon as you have it.
    sessions outside a camp do not appear in a camp's stream.
 4. **A provider and model picker.** `client.providers()`,
    `client.models(provider)` and `client.preflight(request)` read what the operator configured, so your UI never
-   keeps its own provider list.
+   keeps its own provider list. Each provider's `onDevice` says whether what it
+   is sent stays on this machine; it is undefined from an older Obey, which you
+   should treat as not on device.
 5. **A transcript exporter.** Page through `session.transcript()` with its
    opaque cursor and write the history wherever you need it.
 

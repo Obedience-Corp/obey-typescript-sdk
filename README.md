@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Obedience-Corp/obey-typescript-sdk/main/docs/images/banner.jpg" alt="Obey banner" width="400">
+  <img src="docs/images/banner.jpg" alt="Obey banner" width="400">
 </p>
 
 <h1 align="center">Obey TypeScript SDK</h1>
