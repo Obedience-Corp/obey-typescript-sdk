@@ -32,12 +32,13 @@ support from a version number.
 | Platform | Process lane                                                                            | Shutdown                                              |
 | -------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------- |
 | Linux    | `node:24-bookworm` container                                                            | SIGTERM, grace period, SIGKILL                        |
-| macOS    | Not run yet                                                                             | Same code path as Linux; unverified                   |
+| macOS    | Native on macOS 26.5 arm64, Node.js v24.12.0                                            | SIGTERM, grace period, SIGKILL                        |
 | Windows  | Not run; the no-graceful-step path is tested on Linux by selecting the Windows contract | Kill after the grace period; cleanup reported unknown |
 
 Verified combinations with a real CLI and daemon:
 
-| SDK candidate | Obey            | Installed by    | Platform    | Result                                  |
-| ------------- | --------------- | --------------- | ----------- | --------------------------------------- |
-| `d475db8`     | 0.13.0 (stable) | Festival 0.3.43 | Linux arm64 | Discovery, one-shot and persistent pass |
-| `4749914`     | 0.13.0 (stable) | Festival 0.3.43 | Linux arm64 | Also timers, approve and cancel pass    |
+| SDK candidate | Obey                            | Installed by    | Platform         | Result                                                                        |
+| ------------- | ------------------------------- | --------------- | ---------------- | ----------------------------------------------------------------------------- |
+| `d475db8`     | 0.13.0 (stable)                 | Festival 0.3.43 | Linux arm64      | Discovery, one-shot and persistent pass                                       |
+| `4749914`     | 0.13.0 (stable)                 | Festival 0.3.43 | Linux arm64      | Also timers, approve and cancel pass                                          |
+| `a6151b2`     | CLI 0.12.0, daemon 0.13.0-dirty | Obey installer  | macOS 26.5 arm64 | Discovery, one-shot, persistent and abort pass; timers unsupported by the CLI |

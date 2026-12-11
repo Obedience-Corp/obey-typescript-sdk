@@ -1,5 +1,46 @@
 # Integration evidence
 
+## Native macOS with the host Obey, 2026-12-11
+
+SDK source `a6151b2f4b5276d6b66b9184f9501376d8d0fe47` ran natively on macOS
+26.5 (build 25F71), arm64, with Node.js v24.12.0. No container was involved.
+
+| Component | Version      | Provenance                                                                                                    |
+| --------- | ------------ | ------------------------------------------------------------------------------------------------------------- |
+| Obey CLI  | 0.12.0       | Obey installer, commit `fe532c26`, SHA-256 `ce007805e6cd7fe83391fa4d72a307bb6a64b834710729fca756878a931bc4cf` |
+| Daemon    | 0.13.0-dirty | already running on the host; not restarted or reconfigured                                                    |
+
+- **Process lane.** Unit 86/86 and conformance 71/71 (68 fixtures match the
+  manifest), then the process suite against the fake `obey` three times,
+  87/87 each, with `TMPDIR` in a scratch directory. A shell that ignores
+  SIGTERM while a `sleep` descendant holds its stdout
+  (`trap "" TERM; echo ready; sleep 5; true`, 0.5 s grace) closed in 501 to
+  502 ms each run; the shell was reaped and the orphaned descendant was left
+  to exit on its own.
+- **Capabilities and status.** The 0.12.0 CLI advertised 13 protocols,
+  session run v1 and v2 among them, and no session timers. `status()` read
+  version `0.13.0-dirty` from `daemon_version` and 19 daemon features.
+- **Discovery.** Seven providers listed, each with `onDevice` undefined, as
+  expected from a CLI that predates the field. `models` answered for every
+  provider; two reported `timeout` and `authentication_failed` as typed
+  states. `observe` with `follow` delivered 18 events in 4 seconds and ended
+  `canceled` on abort.
+- **One-shot and persistent**, on the local `ollama` provider with
+  `lfm3-omni:latest`. `runPrompt` used protocol v2 and stopped its session.
+  `streamPrompt` was live (`session_created`, `receipt`, `message_delta`,
+  `completion`, `terminal`). `createSession`, `send` with an idempotency key,
+  `wait`, a same-key resend that returned the same turn with `deduplicated`
+  true, `state` (`TURN_COMPLETED`) and `stop` all passed.
+- **Session timers.** `session.timers()` rejected with
+  `unsupported_protocol` before running anything, since the CLI does not
+  advertise `session_timers`.
+- **Abort.** Aborting a `streamPrompt` signal after `session_created` failed
+  the iteration with `canceled`; `result()` settled 7 ms later and the child,
+  checked by PID, had been reaped.
+
+Every session the run created was stopped. No other session, provider or
+file under `~/.obey` was touched, and all inference ran on the local model.
+
 ## Obey 0.13.0 with timers, approve and cancel, 2026-12-10
 
 Clean SDK candidate `4749914668e75b98c514884e4154cb77bfa6300c` passed

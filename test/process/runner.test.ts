@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Limits } from "../../src/core/types.ts";
@@ -142,6 +143,30 @@ test("a stalled consumer pauses stdout with bounded memory, then reads every rec
   }
   assert.equal(expected, 2000);
   assert.equal((await child.wait()).exitCode, 0);
+});
+
+test("a SIGTERM-ignoring shell whose descendant holds stdout closes within the grace bound", {
+  skip: process.platform === "win32",
+}, async () => {
+  const runner = new Runner("/bin/sh", normalizeLimits({ shutdownGraceMs: 500 }));
+  const child = await runner.start({ args: ["-c", 'trap "" TERM; echo ready; sleep 5; true'] });
+  assert.equal(await child.next(), "ready");
+  const shell = child.pid as number;
+  const descendant = Number(
+    execFileSync("pgrep", ["-P", String(shell)], { encoding: "utf8" }).trim(),
+  );
+  assert.ok(descendant > 0);
+  const started = performance.now();
+  await child.close();
+  const elapsed = performance.now() - started;
+  console.log(`close() with a stdout-holding descendant: ${elapsed.toFixed(0)} ms`);
+  assert.ok(elapsed >= 450 && elapsed < 1500, `close took ${elapsed} ms`);
+  const out = await child.wait();
+  assert.equal(out.exitCode, -1);
+  assert.equal(out.abort, "canceled");
+  assert.equal(alive(shell), false);
+  assert.equal(alive(descendant), true);
+  await runner.close();
 });
 
 test("a child that ignores SIGTERM is killed after the grace period", async () => {

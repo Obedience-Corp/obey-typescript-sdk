@@ -154,11 +154,11 @@ A send that may or may not have reached the daemon fails with
 
 ## Platform support
 
-| Platform | Status                                                                       |
-| -------- | ---------------------------------------------------------------------------- |
-| Linux    | Tested against stable Obey 0.13.0 ([evidence](docs/integration-evidence.md)) |
-| macOS    | Same code path as Linux, not yet tested on a Mac                             |
-| Windows  | Unverified; graceful shutdown is unsupported                                 |
+| Platform | Status                                                                                                |
+| -------- | ----------------------------------------------------------------------------------------------------- |
+| Linux    | Tested against stable Obey 0.13.0 ([evidence](docs/integration-evidence.md))                          |
+| macOS    | Tested on macOS 26.5 arm64, Node.js 24.12, Obey CLI 0.12.0 ([evidence](docs/integration-evidence.md)) |
+| Windows  | Unverified; graceful shutdown is unsupported                                                          |
 
 This is a 0.x release, so the API may change in a minor version. See the
 [release notes](docs/release-notes.md) and
