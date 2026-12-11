@@ -29,7 +29,9 @@ npm install @obedience-corp/obey-sdk@0.3.1
   precision.
 
 ESM-only, Node.js 24+, Apache-2.0, no runtime dependencies. Tested on Linux
-against a fake `obey` and against stable Obey 0.13.0; Windows is unverified.
+against a fake `obey` and against stable Obey 0.13.0, and on macOS 26.5 arm64
+with Node.js 24.12 against a fake `obey` and Obey CLI 0.12.0. Windows is
+unverified.
 This is a 0.x release: the API may change in a minor version.
 
 See [compatibility](compatibility.md) and

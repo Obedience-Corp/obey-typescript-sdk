@@ -29,6 +29,11 @@ locked development dependencies, packs it (`prepack` builds `dist/`), checks
 the packed files, and runs `npm publish --dry-run`. It prints the publish
 command and never publishes or logs in.
 
+Once the version in `package.json` is on npm, the dry run fails with "You
+cannot publish over the previously published versions" after the package
+check passes. That is expected on `main` between releases; it passes again
+after the next version bump.
+
 ## Publish
 
 You need to be logged in to npm (`npm login`) as an owner of the
@@ -56,17 +61,25 @@ publish a new version; deprecate the bad one with `npm deprecate` if needed.
 ## README links and banner
 
 The README uses relative paths for the banner (`docs/images/banner.jpg`) and for
-its links to `docs/`, `examples/` and LICENSE. GitHub renders them for anyone
-who can see the repository. npm does not ship `docs/` or `examples/`; when
-npmjs.com renders the README it rewrites relative paths from the `repository`
-field. Observed on the chalk package page: `media/logo.svg` became
-`https://raw.githubusercontent.com/chalk/chalk/HEAD/media/logo.svg` and relative
-links became `https://github.com/chalk/chalk/blob/HEAD/...`. For this package the
-banner becomes
-`https://raw.githubusercontent.com/Obedience-Corp/obey-typescript-sdk/HEAD/docs/images/banner.jpg`,
-which only serves once the repository is public. Until then the npm page shows a
-broken banner and the relative links lead to a 404. The npm version badge reads
-"not found" until the first publish.
+its links to `docs/`, `examples/` and LICENSE. GitHub renders them as they are.
+npm does not ship `docs/` or `examples/`; npmjs.com rewrites relative paths
+from the `repository` field, images to
+`https://raw.githubusercontent.com/Obedience-Corp/obey-typescript-sdk/HEAD/<path>`
+and links to `https://github.com/Obedience-Corp/obey-typescript-sdk/blob/HEAD/<path>`.
+Because they point at `HEAD`, a moved or renamed file breaks the published
+page for every version, so keep these paths stable. The README text itself is
+the one in the published tarball and changes on npm only with the next
+publish.
+
+## Release history
+
+- **0.3.1** (2026-12-11). The first publish. The annotated tag `v0.3.1` was
+  pushed on `4a5612c` before the publish, after `just release check` passed on
+  that commit, rather than after it as described above. An owner then
+  published it; the registry's shasum
+  `c7ef1527b657b3c17105e5714cf55a991344645a` matches the dry-run tarball. A
+  GitHub Release was created for the tag. 0.3.0 was prepared but never
+  published.
 
 ## Provenance
 
