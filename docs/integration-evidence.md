@@ -1,5 +1,75 @@
 # Integration evidence
 
+## Pools on Obey 0.15.0, native macOS, 2026-12-21
+
+The built SDK from this release branch (source identical to `94a758c`) ran
+natively on macOS arm64 with Node.js 26, against the published Obey 0.15.0
+macOS arm64 binary, byte-identical to the one in the public release archive.
+The daemon was a separate, isolated instance with its own home, socket and
+data directory, configured with one pool, `smokepool`: a single local Ollama
+member, `local`, with a 32768 token context and 2 slots. Inference ran on the
+local model only.
+
+- **`pools("smokepool")`** returned member `local`, up, 2 slots, context
+  32768.
+- **`machines()`** succeeded with no paired machines.
+- **`runPrompt` on the pool with a camp and `minContext: 8192`** completed
+  with `poolMember` `local` and `node` `local`.
+- **`runPrompt` with `minContext: 2000000`** was refused: no member's context
+  holds it. The SDK rejected with `ObeyError` code `indeterminate_creation`.
+- **`usageRollup({ since: "24h", by: ["machine"] })`** returned a row for
+  machine `local`.
+- **The same `runPrompt` without a camp** ran final-only on run protocol 1
+  (`result.protocol.version` 1) and returned `poolMember` and `node` as empty
+  strings. Obey's final-only output does not carry them, and the SDK chooses
+  the live protocol 2 only when the run has a camp, from the call or the
+  client.
+
+Not run against a real daemon: `machineStatus` and any paired machine.
+
+## Obey 0.15.0 installed-release verification, 2026-12-21
+
+Clean SDK candidate `94a758c5fccce340c506af8e881f296e1fd3b20e` passed
+`OBEY_EXPECT_VERSION=0.15.0 just test installed` on Linux arm64 (Docker on
+macOS), with Node.js v24.24.0. The candidate was packed before the version
+bump to 0.4.0; its tarball SHA-256 was
+`be8d58b67372809911b8de16baaaf3a6506caba4cb82f45035609c854397bc62`, and the
+consumer's four self-tests passed.
+
+| Component | Version         | Provenance            |
+| --------- | --------------- | --------------------- |
+| Festival  | 0.3.46          | bootstrap: latest     |
+| camp      | v0.23.0         | commit `5c081720d73c` |
+| Obey      | 0.15.0 (stable) | commit `a4c2a762`     |
+
+Obey came from verified `official-obey`, marketplace commit
+`2d36e623135f329a9501b03f0a0cfa198819bbdc`, executable SHA-256
+`2eec2eaeb9d054c83d69045e1401060da3bb8943450a190bd442bae5c72bfd3a`.
+
+- **Capabilities and status.** The doctor document advertised 19 protocols,
+  among them `obey.pools.status`, `obey.machines.list`,
+  `obey.machines.status`, `obey.usage.rollup` and `obey.session.min_context`,
+  each at version 1. `status()` reported 17 daemon features and version
+  `0.15.0`, read from `daemon_version`.
+- **Discovery, one-shot and persistent.** Discovery made no endpoint requests
+  for inventory and left no sessions. `runPrompt` negotiated protocol v2,
+  returned the exact fixture answer from one provider request and stopped its
+  session. `createSession`, `send`, `wait`, a same-key resend that came back
+  deduplicated, `state` and `stop` passed.
+- **Session timers, approve and cancel.** As in the 0.13.0 run below: the 10
+  minute timer was listed by two clients, cancelled, and a second cancel failed
+  with `not_found`; the 2 second prompt timer fired 2.1 seconds after it was
+  set and started no turn. `call_fixture_3` for `camp_command` was held for
+  approval, approved and ran once. The cancelled turn reported
+  `TURN_CANCELLED`.
+- **Daemon unavailable.** Typed `daemon_unavailable`, no automatic start.
+
+The provider fixture served 9 requests in total. Live events were advertised
+but not verified by this lane.
+
+This lane does not call `pools`, `machines`, `machineStatus`, `usageRollup`
+or `minContext`, and serves no pool turn. The run below covers those calls.
+
 ## Native macOS with the host Obey, 2026-12-11
 
 SDK source `a6151b2f4b5276d6b66b9184f9501376d8d0fe47` ran natively on macOS
