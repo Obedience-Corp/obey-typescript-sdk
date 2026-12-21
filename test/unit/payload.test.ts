@@ -43,6 +43,21 @@ test("completion keeps exact 64-bit values and the raw payload text", () => {
   );
 });
 
+test("completion carries pool_member and node, empty when absent", () => {
+  const withBoth = project(
+    SEND,
+    '{"event":{"session_id":"s","turn_id":"t","type":"AGENT_COMPLETION","completion":{"content":"ok","pool_member":"laptop","node":"local"}}}',
+  );
+  assert.equal(withBoth.completion?.poolMember, "laptop");
+  assert.equal(withBoth.completion?.node, "local");
+  const without = project(
+    SEND,
+    '{"event":{"session_id":"s","turn_id":"t","type":"AGENT_COMPLETION","completion":{"content":"ok"}}}',
+  );
+  assert.equal(without.completion?.poolMember, "");
+  assert.equal(without.completion?.node, "");
+});
+
 test("delta, tool call, tool result and approval project to their kinds", () => {
   for (const [type, arm, kind] of [
     ["AGENT_MESSAGE_DELTA", '"message_delta":{"content":"chunk"}', "message_delta"],

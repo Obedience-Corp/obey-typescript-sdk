@@ -60,6 +60,10 @@ export interface Result {
   readonly session: SessionRef;
   readonly turnId?: string;
   readonly usage: Usage;
+  /** Pool member that served the turn; empty when the provider is not a pool or Obey is older than 0.15.0. */
+  readonly poolMember: string;
+  /** Machine that served the turn: "local" or a paired machine ID; empty when unknown. */
+  readonly node: string;
   readonly protocol: ProtocolVersion;
   readonly cleanup: CleanupDisposition;
   readonly diagnostics: readonly Diagnostic[];
@@ -122,6 +126,10 @@ export interface Completion {
   readonly model?: string;
   readonly stopReason?: string;
   readonly usage: Usage;
+  /** Pool member that served the turn; empty when the provider is not a pool. */
+  readonly poolMember: string;
+  /** Machine that served the turn: "local" or a paired machine ID; empty when unknown. */
+  readonly node: string;
 }
 
 export interface MessageDelta {

@@ -157,3 +157,21 @@ test("results and errors are frozen", () => {
     (error as { code: string }).code = "x";
   }, TypeError);
 });
+
+test("a pool completion populates the result's poolMember and node", () => {
+  const record = (completion: string) =>
+    `{"protocol":"obey.session.run","version":2,"type":"event","session_id":"s-1","turn_id":"t-1","payload_type":"local.v1.SendMessageResponse","payload":{"event":{"type":"AGENT_COMPLETION","session_id":"s-1","turn_id":"t-1","completion":${completion}}}}`;
+  const created =
+    '{"protocol":"obey.session.run","version":2,"type":"session_created","session_id":"s-1","campaign_id":"c","payload_type":"local.v1.CreateSessionResponse","payload":{"session":{"id":"s-1","campaign_id":"c"}}}';
+  const served = new ResultBuilder("obey.session.run", 2);
+  served.add(created);
+  served.add(record('{"content":"ok","pool_member":"laptop","node":"laptop"}'));
+  assert.equal(served.partial().poolMember, "laptop");
+  assert.equal(served.partial().node, "laptop");
+  const plain = new ResultBuilder("obey.session.run", 2);
+  plain.add(created);
+  plain.add(record('{"content":"ok"}'));
+  assert.equal(plain.partial().poolMember, "");
+  assert.equal(plain.partial().node, "");
+  assert.equal(plain.partial().text, "ok");
+});
