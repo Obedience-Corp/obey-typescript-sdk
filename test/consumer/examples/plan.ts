@@ -10,7 +10,14 @@ import {
   TURN,
   turnDoc,
 } from "../../process/session-fake.ts";
-import { DISCOVERY_DOCTOR, modelsDoc, providersDoc } from "../../support/discovery.ts";
+import {
+  machinesDoc,
+  modelsDoc,
+  POOLS_DOCTOR,
+  poolsDoc,
+  providersDoc,
+  usageDoc,
+} from "../../support/discovery.ts";
 
 const CALL = "call-1";
 const scope = { campaign_id: CAMP, session_id: SESSION };
@@ -118,7 +125,10 @@ const plan = sessionPlan(
       ],
     },
     observe: { lines: fixture("observe_finite", { campaign_id: CAMP }) },
-    "doctor --capabilities-only": { lines: [DISCOVERY_DOCTOR] },
+    "doctor --capabilities-only": { lines: [POOLS_DOCTOR] },
+    "pools status": { lines: [JSON.stringify(poolsDoc())] },
+    "machines list": { lines: [JSON.stringify(machinesDoc())] },
+    "usage rollup": { lines: [JSON.stringify(usageDoc())] },
     providers: { lines: [JSON.stringify(providersDoc())] },
     "providers models": { lines: [JSON.stringify(modelsDoc())] },
   },
@@ -127,6 +137,7 @@ const plan = sessionPlan(
       ...ALL_PROTOCOLS,
       session_run: ["obey.session.run", [1]],
       session_timers: ["obey.session.timers", [1, 2]],
+      session_min_context: ["obey.session.min_context", [1]],
     },
   },
 );

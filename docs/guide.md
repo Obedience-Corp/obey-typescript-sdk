@@ -105,6 +105,7 @@ soon as you have it.
 | Workflow                   | API                                                                         | Since |
 | -------------------------- | --------------------------------------------------------------------------- | ----- |
 | Discover routes            | `providers`, `models`, `refreshModels`, `preflight`                         | 0.1   |
+| Pools and machines         | `pools`, `machines`, `machineStatus`, `usageRollup`, option `minContext`    | next  |
 | Check the daemon           | `capabilities`, `refreshCapabilities`, `status`                             | 0.1   |
 | Run a prompt               | `runPrompt`, `streamPrompt`                                                 | 0.1   |
 | Create or reopen a session | `createSession`, `openSession`                                              | 0.2   |

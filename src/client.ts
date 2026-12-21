@@ -1,8 +1,10 @@
 import {
   formatGoDuration,
   mergeSession,
+  minContextArg,
   prepareRun,
   runArgs,
+  validateMinContext,
   validatePrompt,
   validateSessionOptions,
 } from "./core/argv.ts";
@@ -35,6 +37,15 @@ import { isObeyError, markValidated, ObeyError } from "./core/errors.ts";
 import { ProtocolFailure } from "./core/failure.ts";
 import { str } from "./core/fields.ts";
 import { isObject, parseJson } from "./core/json.ts";
+import {
+  decodeMachineList,
+  decodeMachineStatus,
+  MACHINES_LIST,
+  MACHINES_STATUS,
+  type MachineList,
+  type MachineStatusReport,
+} from "./core/machines.ts";
+import { decodePoolStatus, POOLS_STATUS, type PoolStatusReport } from "./core/pools.ts";
 import { decodeReadError, type ReadError } from "./core/readerror.ts";
 import { type ProcessOutcome, ResultBuilder } from "./core/result.ts";
 import { goTrimSpace, utf8Length } from "./core/text.ts";
@@ -49,6 +60,13 @@ import type {
   SessionRef,
   TurnRef,
 } from "./core/types.ts";
+import {
+  decodeUsageRollup,
+  USAGE_ROLLUP,
+  type UsageRollup,
+  type UsageRollupRequest,
+  usageRollupArgs,
+} from "./core/usage.ts";
 import { compact, nonEmpty } from "./core/values.ts";
 import { type EventStream, type ObserveOptions, startEventStream } from "./events.ts";
 import type { MachineCall, MachineRequest, Ops } from "./ops.ts";
@@ -369,6 +387,74 @@ export class ObeyClient implements AsyncDisposable {
   }
 
   /**
+   * Pool status: members, slots in use and free, queue depth and health. Empty `name` reads
+   * every pool. Needs `pools_status` (Obey 0.15.0 or later). Read-only.
+   */
+  async pools(name?: string, options?: CallOptions): Promise<PoolStatusReport> {
+    const signal = signalOf(options, "pools");
+    this.#checkOpen();
+    if (name !== undefined && typeof name !== "string") {
+      throw invalid("pools", "name must be a string");
+    }
+    const pool = goTrimSpace(name ?? "");
+    const args = pool === "" ? ["pools", "status"] : ["pools", "status", pool];
+    const text = await this.#discovery("pools_status", POOLS_STATUS, "pools", args, signal);
+    return decodeDiscovery("pools", text, () => decodePoolStatus(text, pool));
+  }
+
+  /** The paired machines. Needs `machines_list` (Obey 0.15.0 or later). Read-only. */
+  async machines(options?: CallOptions): Promise<MachineList> {
+    const signal = signalOf(options, "machines");
+    const text = await this.#discovery(
+      "machines_list",
+      MACHINES_LIST,
+      "machines",
+      ["machines", "list"],
+      signal,
+    );
+    return decodeDiscovery("machines", text, () => decodeMachineList(text));
+  }
+
+  /**
+   * Live status of one paired machine, or of all when `machineId` is empty. Needs
+   * `machines_status` (Obey 0.15.0 or later). Read-only.
+   */
+  async machineStatus(machineId?: string, options?: CallOptions): Promise<MachineStatusReport> {
+    const signal = signalOf(options, "machine_status");
+    this.#checkOpen();
+    if (machineId !== undefined && typeof machineId !== "string") {
+      throw invalid("machine_status", "machineId must be a string");
+    }
+    const id = goTrimSpace(machineId ?? "");
+    const args = id === "" ? ["machines", "status"] : ["machines", "status", id];
+    const text = await this.#discovery(
+      "machines_status",
+      MACHINES_STATUS,
+      "machine_status",
+      args,
+      signal,
+    );
+    return decodeDiscovery("machine_status", text, () => decodeMachineStatus(text, id));
+  }
+
+  /**
+   * Token and cost usage grouped by model, provider, machine, member or agent. Needs
+   * `usage_rollup` (Obey 0.15.0 or later). Read-only.
+   */
+  async usageRollup(request?: UsageRollupRequest, options?: CallOptions): Promise<UsageRollup> {
+    const signal = signalOf(options, "usage_rollup");
+    this.#checkOpen();
+    let args: string[];
+    try {
+      args = usageRollupArgs(request);
+    } catch (error) {
+      throw fromFailure("usage_rollup", error, "invalid_options");
+    }
+    const text = await this.#discovery("usage_rollup", USAGE_ROLLUP, "usage_rollup", args, signal);
+    return decodeDiscovery("usage_rollup", text, () => decodeUsageRollup(text));
+  }
+
+  /**
    * A readiness snapshot for a provider and model. `ready` needs every check ready;
    * `hasFailures` reports explicit unavailable or unsupported checks. Not a reservation.
    */
@@ -432,6 +518,11 @@ export class ObeyClient implements AsyncDisposable {
     this.#checkOpen();
     let opts: SessionOptions;
     try {
+      validateMinContext(options?.minContext);
+    } catch (error) {
+      throw fromFailure("session.create", error, "invalid_options");
+    }
+    try {
       validateSessionOptions(options);
       opts = mergeSession(this.#defaults, options);
     } catch (error) {
@@ -469,6 +560,9 @@ export class ObeyClient implements AsyncDisposable {
       if (opts.timerPromptsToClient === true) {
         await this.#requireProtocol("session_timers", "obey.session.timers", 2, signal);
       }
+      if ((opts.minContext ?? 0) > 0) {
+        await this.#requireProtocol("session_min_context", "obey.session.min_context", 1, signal);
+      }
     } catch (error) {
       throw scopeError(error, ref);
     }
@@ -494,6 +588,7 @@ export class ObeyClient implements AsyncDisposable {
       ["--reasoning-effort", opts.reasoningEffort],
       ["--festival", opts.festivalId],
       ["--task", opts.taskId],
+      ["--min-context", minContextArg(opts.minContext)],
     ] as const) {
       if (value !== undefined && value !== "") {
         args.push(flag, value);

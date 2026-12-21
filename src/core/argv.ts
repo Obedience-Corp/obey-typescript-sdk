@@ -36,6 +36,16 @@ function copyConfig(config: unknown): Readonly<Record<string, unknown>> {
   return JSON.parse(text) as Record<string, unknown>;
 }
 
+/** Throws invalid_options unless `value` is undefined or a non-negative safe integer. */
+export function validateMinContext(value: unknown): void {
+  if (
+    value !== undefined &&
+    (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0)
+  ) {
+    throw invalid("minContext must be a non-negative integer");
+  }
+}
+
 /** Checks session option types at runtime, since JavaScript callers bypass the type system. */
 export function validateSessionOptions(options: SessionOptions | undefined): void {
   if (options === undefined) {
@@ -56,6 +66,7 @@ export function validateSessionOptions(options: SessionOptions | undefined): voi
   ) {
     throw invalid("timerPromptsToClient must be a boolean");
   }
+  validateMinContext(options.minContext);
   if (options.config !== undefined) {
     copyConfig(options.config);
   }
@@ -80,6 +91,10 @@ export function mergeSession(
   }
   if (base?.timerPromptsToClient === true || override?.timerPromptsToClient === true) {
     out.timerPromptsToClient = true;
+  }
+  const minContext = (override?.minContext ?? 0) > 0 ? override?.minContext : base?.minContext;
+  if (minContext !== undefined && minContext > 0) {
+    out.minContext = minContext;
   }
   const config = override?.config ?? base?.config;
   if (config !== undefined) {
@@ -165,6 +180,11 @@ export function formatGoDuration(ms: number): string {
   return `${seconds}s`;
 }
 
+/** The `--min-context` value, or undefined when the option is unset (undefined or 0). */
+export function minContextArg(minContext: number | undefined): string | undefined {
+  return minContext !== undefined && minContext > 0 ? String(minContext) : undefined;
+}
+
 /**
  * The `obey run` argument list for prepared settings (Go runArgs). Run v1 is flagless;
  * v2 appends `--protocol-version 2`. The prompt is never an argument; it goes on stdin.
@@ -190,6 +210,7 @@ export function runArgs(settings: RunSettings, version: 1 | 2): string[] {
     ["--reasoning-effort", settings.reasoningEffort],
     ["--festival", settings.festivalId],
     ["--task", settings.taskId],
+    ["--min-context", minContextArg(settings.minContext)],
     ["--config", settings.config === undefined ? undefined : JSON.stringify(settings.config)],
   ];
   for (const [flag, value] of pairs) {

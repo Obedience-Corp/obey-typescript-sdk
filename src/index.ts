@@ -17,6 +17,13 @@ export type {
 export type { KnownObeyErrorCode, ObeyErrorCode } from "./core/errors.ts";
 export { isObeyError, ObeyError, toJSONSafe } from "./core/errors.ts";
 export type {
+  Machine,
+  MachineList,
+  MachineState,
+  MachineStatusReport,
+} from "./core/machines.ts";
+export type { PoolMember, PoolStatus, PoolStatusReport } from "./core/pools.ts";
+export type {
   Acceptance,
   ActivityHistoryEvent,
   ActivityHistoryPage,
@@ -54,6 +61,13 @@ export type {
   TurnStatus,
   Usage,
 } from "./core/types.ts";
+export type {
+  UsageGrouping,
+  UsageRollup,
+  UsageRollupRequest,
+  UsageRollupRow,
+  UsageUnavailable,
+} from "./core/usage.ts";
 export type { EventStream, ObserveOptions } from "./events.ts";
 export type {
   AttachOptions,
