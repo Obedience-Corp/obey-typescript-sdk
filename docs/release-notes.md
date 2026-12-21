@@ -1,3 +1,10 @@
+# Obey TypeScript SDK, unreleased
+
+- Pools and paired machines, for Obey 0.15.0 or later: `pools`, `machines`,
+  `machineStatus` and `usageRollup`, and a `minContext` option on
+  `createSession` and the run calls. Each call checks its capability first and
+  rejects with `unsupported_protocol` on an older Obey.
+
 # Obey TypeScript SDK v0.3.1
 
 The first published TypeScript SDK, at parity with the Obey Go SDK v0.3.1.

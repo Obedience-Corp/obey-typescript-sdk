@@ -132,6 +132,7 @@ export interface RunPlanOptions {
   readonly requireLiveEvents?: boolean;
   readonly timerOwner?: string;
   readonly timerPromptsToClient?: boolean;
+  readonly minContext?: number;
 }
 
 /** True when run planning needs the daemon status read: run v2 advertised and a camp set. */
@@ -186,6 +187,12 @@ export function planRun(
       "unsupported_protocol",
       "client-run timer prompts are not advertised",
     );
+  }
+  if (
+    (options.minContext ?? 0) > 0 &&
+    !supports(capabilities, "session_min_context", "obey.session.min_context", 1)
+  ) {
+    throw new ProtocolFailure("unsupported_protocol", "minimum context is not advertised");
   }
   return { version, requireAcceptance, fidelity: version === 2 ? "live" : "final_only" };
 }

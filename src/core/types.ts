@@ -329,6 +329,13 @@ export interface SessionOptions {
   readonly reasoningEffort?: string;
   readonly festivalId?: string;
   readonly taskId?: string;
+  /**
+   * The smallest context window, in tokens, the session needs. A pool session is placed only
+   * on members whose context holds it, and Obey refuses the session when no member can.
+   * 0 or undefined is unset; a value needs an Obey that advertises `session_min_context`
+   * (Obey 0.15.0 or later) and is otherwise refused with `unsupported_protocol`.
+   */
+  readonly minContext?: number;
   /** Must be a JSON object. */
   readonly config?: Readonly<Record<string, unknown>>;
   readonly timerOwner?: string;

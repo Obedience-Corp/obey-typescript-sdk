@@ -91,18 +91,19 @@ Some providers only return the final answer. Then the stream has no
 
 ## What you can do
 
-| Task                                           | Method                                                |
-| ---------------------------------------------- | ----------------------------------------------------- |
-| Run one prompt and get the answer              | `client.runPrompt`                                    |
-| Print an answer as it arrives                  | `client.streamPrompt`                                 |
-| Keep a conversation that outlives your process | `client.createSession`, `client.openSession`          |
-| Send a turn safely more than once              | `session.send` with `idempotencyKey`                  |
-| Wait for a turn, now or after a restart        | `turn.wait`, `client.openTurn`                        |
-| Approve or deny a tool call                    | `session.pendingApprovals`, `session.respondApproval` |
-| Stop a turn or a session                       | `turn.cancel`, `session.stop`                         |
-| List or cancel an agent's timers               | `session.timers`, `session.cancelTimer`               |
-| Watch every session in a camp                  | `client.observe`                                      |
-| Fill a provider and model picker               | `client.providers`, `client.models`                   |
+| Task                                           | Method                                                                          |
+| ---------------------------------------------- | ------------------------------------------------------------------------------- |
+| Run one prompt and get the answer              | `client.runPrompt`                                                              |
+| Print an answer as it arrives                  | `client.streamPrompt`                                                           |
+| Keep a conversation that outlives your process | `client.createSession`, `client.openSession`                                    |
+| Send a turn safely more than once              | `session.send` with `idempotencyKey`                                            |
+| Wait for a turn, now or after a restart        | `turn.wait`, `client.openTurn`                                                  |
+| Approve or deny a tool call                    | `session.pendingApprovals`, `session.respondApproval`                           |
+| Stop a turn or a session                       | `turn.cancel`, `session.stop`                                                   |
+| List or cancel an agent's timers               | `session.timers`, `session.cancelTimer`                                         |
+| Watch every session in a camp                  | `client.observe`                                                                |
+| Fill a provider and model picker               | `client.providers`, `client.models`                                             |
+| See pool slots, paired machines and usage      | `client.pools`, `client.machines`, `client.machineStatus`, `client.usageRollup` |
 
 The [guide](docs/guide.md) covers each method, the lifecycle rules and how the
 SDK checks what your Obey supports.
@@ -116,9 +117,51 @@ SDK checks what your Obey supports.
 | [timers.ts](examples/timers.ts)           | Listing and cancelling the timers an agent set                       |
 | [observe.ts](examples/observe.ts)         | Following activity across a camp                                     |
 | [providers.ts](examples/providers.ts)     | Listing the providers and models Obey is configured with             |
+| [pools.ts](examples/pools.ts)             | Running on a pool, reading its free slots and usage by machine       |
 
 Each example reads `OBEY_CAMP`, `OBEY_PROVIDER` and `OBEY_MODEL` from the
 environment. Run one with `node examples/<name>.ts`.
+
+## Pools and paired machines
+
+These calls need Obey 0.15.0 or later. On an older Obey each one rejects with
+`unsupported_protocol` before running anything.
+
+A pool is a group of models on one or more machines. Use the pool name as both
+the provider and the model. `minContext` is the smallest context window, in
+tokens, the session needs: a pool session is placed only on members whose
+context holds it, and Obey refuses the session when no member can. `pools`
+reads each member's free slots, `machines` and `machineStatus` read the paired
+machines, and `usageRollup` adds up tokens and cost.
+
+```ts
+import { ObeyClient } from "@obedience-corp/obey-sdk";
+
+await using client = ObeyClient.fromPath();
+
+const result = await client.runPrompt("Summarize the README in this camp", {
+  provider: "team-pool",
+  model: "team-pool",
+  minContext: 32_768,
+});
+console.log(result.text);
+
+const { pools } = await client.pools("team-pool");
+for (const member of pools[0]?.members ?? []) {
+  console.log(`${member.id} ${member.health}: ${member.availableSlots}/${member.slots} slots free`);
+}
+
+const { rows } = await client.usageRollup({ by: ["machine"] });
+for (const row of rows) {
+  console.log(`${row.machine}: ${row.tokensInput} in, ${row.tokensOutput} out`);
+}
+```
+
+`minContext` also works on `createSession`. Pass 0 or leave it out to set no
+minimum. `usageRollup` takes `since`, `until`, `by` (`model`, `provider`,
+`machine`, `member` or `agent`), `camp` and `fleet`. Token and cost counters
+are `bigint`. The paired-machine fingerprint and credential ID are not typed
+fields; they stay in `raw`.
 
 ## Errors
 

@@ -110,11 +110,11 @@ export type DiscoveryHeader =
   | { readonly kind: "unsupported"; readonly schema: string; readonly version: number }
   | { readonly kind: "command_error" };
 
-function bad(message: string, cause?: unknown): ProtocolFailure {
+export function bad(message: string, cause?: unknown): ProtocolFailure {
   return new ProtocolFailure("protocol_error", message, { cause });
 }
 
-function root(text: string): JsonObject {
+export function root(text: string): JsonObject {
   const value = parseJson(text);
   if (value === null) {
     return {};
@@ -125,7 +125,7 @@ function root(text: string): JsonObject {
   return value;
 }
 
-function element(value: JsonValue): JsonObject {
+export function element(value: JsonValue): JsonObject {
   if (value === null) {
     return {};
   }
@@ -136,12 +136,12 @@ function element(value: JsonValue): JsonObject {
 }
 
 /** Go int field. */
-function int(object: JsonObject, key: string): number {
+export function int(object: JsonObject, key: string): number {
   return safeNumber(key, numberInt(object, key, "int64"));
 }
 
 /** Go time.Time field: null or absent is the zero time; otherwise RFC 3339 text. */
-function time(object: JsonObject, key: string): string | undefined {
+export function time(object: JsonObject, key: string): string | undefined {
   const v = own(object, key);
   if (v === undefined || v === null) {
     return undefined;
