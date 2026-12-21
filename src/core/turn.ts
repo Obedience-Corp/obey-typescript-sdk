@@ -41,6 +41,8 @@ export interface TurnAttemptView {
   readonly turnId: string;
   readonly number: bigint;
   readonly state: string;
+  readonly poolMember: string;
+  readonly node: string;
 }
 
 /** The handwritten `obey.turn.v1` document (Go protocol.TurnDocument). */
@@ -101,6 +103,8 @@ export function decodeTurn(text: string): TurnDocument {
               turnId: str(attempt, "turn_id"),
               number: numberInt(attempt, "attempt_number", "int64"),
               state: str(attempt, "state"),
+              poolMember: str(attempt, "pool_member"),
+              node: str(attempt, "node"),
             },
       recoveryReason: recovery === undefined ? undefined : str(recovery, "reason"),
       errorCode: str(turn, "error_code"),

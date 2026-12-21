@@ -37,10 +37,16 @@ const SCOPE = { campaign_id: CAMP, session_id: SESSION };
 const ATTACH_SCOPE = { ...SCOPE, requested_session_id: SESSION, observed_session_id: SESSION };
 const MUTATIONS = ["turn cancel", "session stop", "session approve", "session send"];
 
-const completed = (attempt = "a2") =>
+const completed = (attempt = "a2", served: Record<string, string> = {}) =>
   turnDoc({
     status: "completed",
-    latest_attempt: { id: attempt, turn_id: TURN, attempt_number: 1, state: "completed" },
+    latest_attempt: {
+      id: attempt,
+      turn_id: TURN,
+      attempt_number: 1,
+      state: "completed",
+      ...served,
+    },
     usage: { tokens_input: 3 },
   });
 const entry = (sequence: string, fields: Record<string, unknown> = {}) => ({
@@ -273,6 +279,43 @@ test("canceling a wait ends only the wait: no control child, and the session sta
   assert.equal(error.partial?.text, "");
   assert.ok(!commands(fake).some((c) => MUTATIONS.includes(c)));
   assert.equal((await turn.state()).status, "TURN_RUNNING");
+  await client.close();
+});
+
+test("wait names the pool member and machine of the latest attempt, also when the turn failed", async () => {
+  const served = { pool_member: "laptop", node: "studio" };
+  for (const [fields, member, node] of [
+    [served, "laptop", "studio"],
+    [{}, "", ""],
+  ] as const) {
+    const { client } = await harness({
+      "turn show": { lines: [completed("a2", fields)] },
+      ...retained(),
+    });
+    const result = await (await client.openTurn(TURN_REF)).wait();
+    assert.equal(result.poolMember, member);
+    assert.equal(result.node, node);
+    await client.close();
+  }
+  const { client } = await harness({
+    "turn show": {
+      lines: [
+        turnDoc({
+          status: "failed",
+          latest_attempt: {
+            id: "a2",
+            turn_id: TURN,
+            attempt_number: 1,
+            state: "failed",
+            ...served,
+          },
+        }),
+      ],
+    },
+  });
+  const error = await obeyError((await client.openTurn(TURN_REF)).wait());
+  assert.equal(error.partial?.poolMember, "laptop");
+  assert.equal(error.partial?.node, "studio");
   await client.close();
 });
 

@@ -893,6 +893,9 @@ export class Turn {
   async #resolveWait(signal: AbortSignal | undefined, result: WaitResult): Promise<boolean> {
     const state = await this.#state(signal);
     result.usage = state.usage;
+    const served = decodeTurn(state.raw).latestAttempt;
+    result.poolMember = served?.poolMember ?? "";
+    result.node = served?.node ?? "";
     const disposition = waitDisposition(state.raw, this.ref);
     if (disposition.action === "observe") {
       return false;

@@ -61,8 +61,8 @@ export interface Result {
   readonly turnId?: string;
   readonly usage: Usage;
   /**
-   * Pool member that served the turn. Set only on a live run (run protocol 2), which needs a
-   * camp on the call or the client; empty on a final-only run, from `turn.wait`, when the
+   * Pool member that served the turn. Set by `turn.wait` and by a live run (run protocol 2),
+   * which needs a camp on the call or the client; empty on a final-only run, when the
    * provider is not a pool, or from an Obey older than 0.15.0.
    */
   readonly poolMember: string;
