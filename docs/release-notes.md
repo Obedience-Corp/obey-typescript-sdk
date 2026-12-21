@@ -12,10 +12,10 @@ npm install @obedience-corp/obey-sdk@0.4.0
   `unsupported_protocol` on an older Obey, before running anything.
 - `Result.poolMember` and `Result.node`, and the same fields on completion
   events, name the pool member and the machine (`local` or a paired machine
-  ID) that served a turn. Obey sends them only on a live run (run protocol
-  2), and the SDK picks a live run only when a camp is set on the call or the
-  client. A run without a camp is final-only and returns both as empty
-  strings, as does `turn.wait`. They are also empty when the provider is not a
+  ID) that served a turn. `turn.wait` sets them for any turn that ran on a
+  pool. `runPrompt` and `streamPrompt` set them only on a live run (run
+  protocol 2), which needs a camp on the call or the client. A run without a
+  camp is final-only and returns both as empty strings. They are also empty when the provider is not a
   pool or Obey is older than 0.15.0.
 - Token and cost counters from `usageRollup` are `bigint`. The paired-machine
   fingerprint and credential ID are not typed fields; they stay in `raw`.

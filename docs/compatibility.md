@@ -17,10 +17,11 @@ by released Festival; see [integration evidence](integration-evidence.md).
 | Behavior reference | `obey-go-sdk` v0.3.1                                                                                                                                                                                                           |
 | Conformance corpus | `obey-go-sdk` v0.3.1, commit `fde44475ba2675c2aa36e1780ffbb3bff9492347`, 68 fixtures, no `corpus_version` yet                                                                                                                  |
 
-`Result.poolMember` and `Result.node` come only from a live run (run protocol
-2). The SDK chooses it only when the run has a camp, from the call or the
+`Result.poolMember` and `Result.node` come from the turn's latest attempt in
+`turn.wait`, and from a live run (run protocol 2) in `runPrompt` and
+`streamPrompt`. The SDK chooses a live run only when the run has a camp, from the call or the
 client, and the daemon reports the features live runs need. A run without a
-camp is final-only and returns both empty, and `turn.wait` always does.
+camp is final-only and returns both empty.
 
 `status().version` reads `daemon_version` and falls back to `version`. Obey
 0.13.0 sends only `daemon_version`; the Go SDK v0.3.1 reads only `version`, so its
