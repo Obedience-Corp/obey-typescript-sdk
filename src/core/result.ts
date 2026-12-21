@@ -33,6 +33,8 @@ const ZERO_USAGE: Usage = { inputTokens: 0n, outputTokens: 0n, cachedTokens: 0n,
 interface Draft {
   text: string;
   usage: Usage;
+  poolMember: string;
+  node: string;
   cleanup: CleanupDisposition;
   diagnostics: Diagnostic[];
 }
@@ -46,7 +48,14 @@ export class ResultBuilder {
   readonly decoder: Decoder;
   readonly #protocol: ProtocolVersion;
   readonly #maxBytes: number;
-  #draft: Draft = { text: "", usage: ZERO_USAGE, cleanup: "unknown", diagnostics: [] };
+  #draft: Draft = {
+    text: "",
+    usage: ZERO_USAGE,
+    poolMember: "",
+    node: "",
+    cleanup: "unknown",
+    diagnostics: [],
+  };
   #failedRaw: string | undefined;
   #event: ObeyEvent | undefined;
 
@@ -137,6 +146,8 @@ export class ResultBuilder {
           }
           d.text = projected.completion.text;
           d.usage = projected.completion.usage;
+          d.poolMember = projected.completion.poolMember;
+          d.node = projected.completion.node;
         }
         if (projected.diagnostic !== undefined) {
           d.diagnostics.push(projected.diagnostic);
@@ -169,6 +180,8 @@ export class ResultBuilder {
         session: { campId: this.decoder.campId, sessionId: this.decoder.sessionId },
         turnId: nonEmpty(this.decoder.turnId),
         usage: { ...d.usage },
+        poolMember: d.poolMember,
+        node: d.node,
         protocol: this.#protocol,
         cleanup: d.cleanup,
         diagnostics: [...d.diagnostics],

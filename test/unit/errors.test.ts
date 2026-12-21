@@ -62,6 +62,8 @@ test("JSON.stringify rejects bigint values and toJSONSafe renders them as decima
       text: "",
       session: { campId: "c", sessionId: "s" },
       usage: { inputTokens: 1n, outputTokens: 2n, cachedTokens: 3n, latencyMs: 4 },
+      poolMember: "",
+      node: "",
       protocol: { name: "obey.session.run", version: 2 },
       cleanup: "unknown",
       diagnostics: [],

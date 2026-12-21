@@ -864,6 +864,8 @@ export class Turn {
       turnId: this.ref.turnId,
       usage: ZERO_USAGE,
       protocol: NO_PROTOCOL,
+      poolMember: "",
+      node: "",
       cleanup: "not_owned",
       diagnostics: [],
       requestedSessionId: this.ref.sessionId,
@@ -1310,6 +1312,8 @@ interface WaitResult {
   session: SessionRef;
   turnId: string;
   usage: Usage;
+  poolMember: string;
+  node: string;
   protocol: { readonly name: string; readonly version: number };
   cleanup: "not_owned";
   diagnostics: Diagnostic[];

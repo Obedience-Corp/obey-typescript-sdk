@@ -178,6 +178,8 @@ function activityProjection(e: Draft, node: Located): void {
         model: str(v, "model"),
         stopReason: str(v, "stop_reason"),
         usage: completionUsage(v),
+        poolMember: str(v, "pool_member"),
+        node: str(v, "node"),
       }));
       e.kind = "completion";
       e.completion = compact({
@@ -185,6 +187,8 @@ function activityProjection(e: Draft, node: Located): void {
         model: nonEmpty(c.model),
         stopReason: nonEmpty(c.stopReason),
         usage: c.usage,
+        poolMember: c.poolMember,
+        node: c.node,
       });
       return;
     }
@@ -645,6 +649,8 @@ export function projectRecord(r: Envelope): ObeyEvent {
         e.completion = {
           text: r.content,
           usage: { inputTokens: 0n, outputTokens: 0n, cachedTokens: 0n, latencyMs: 0 },
+          poolMember: "",
+          node: "",
         };
       }
       break;
