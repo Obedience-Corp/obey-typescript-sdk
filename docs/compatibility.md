@@ -1,6 +1,6 @@
 # Compatibility
 
-Status: 0.3.1, a 0.x release. The process layer and client are tested against a fake
+Status: 0.4.0, a 0.x release. The process layer and client are tested against a fake
 `obey` executable in a container (`just test process`) and natively on macOS. The installed-release
 lane (`just test installed`) runs the packed SDK against stable Obey installed
 by released Festival; see [integration evidence](integration-evidence.md).
@@ -38,8 +38,9 @@ support from a version number.
 
 Verified combinations with a real CLI and daemon:
 
-| SDK candidate | Obey            | Installed by    | Platform         | Result                                                                        |
-| ------------- | --------------- | --------------- | ---------------- | ----------------------------------------------------------------------------- |
-| `d475db8`     | 0.13.0 (stable) | Festival 0.3.43 | Linux arm64      | Discovery, one-shot and persistent pass                                       |
-| `4749914`     | 0.13.0 (stable) | Festival 0.3.43 | Linux arm64      | Also timers, approve and cancel pass                                          |
-| `a6151b2`     | CLI 0.12.0      | Obey installer  | macOS 26.5 arm64 | Discovery, one-shot, persistent and abort pass; timers unsupported by the CLI |
+| SDK candidate | Obey            | Installed by    | Platform         | Result                                                                                                                                         |
+| ------------- | --------------- | --------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `d475db8`     | 0.13.0 (stable) | Festival 0.3.43 | Linux arm64      | Discovery, one-shot and persistent pass                                                                                                        |
+| `4749914`     | 0.13.0 (stable) | Festival 0.3.43 | Linux arm64      | Also timers, approve and cancel pass                                                                                                           |
+| `a6151b2`     | CLI 0.12.0      | Obey installer  | macOS 26.5 arm64 | Discovery, one-shot, persistent and abort pass; timers unsupported by the CLI                                                                  |
+| `94a758c`     | 0.15.0 (stable) | Festival 0.3.46 | Linux arm64      | Discovery, one-shot, persistent, timers, approve and cancel pass; pool, machine, usage and minimum context protocols advertised but not called |

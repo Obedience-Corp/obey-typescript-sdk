@@ -105,7 +105,7 @@ soon as you have it.
 | Workflow                   | API                                                                         | Since |
 | -------------------------- | --------------------------------------------------------------------------- | ----- |
 | Discover routes            | `providers`, `models`, `refreshModels`, `preflight`                         | 0.1   |
-| Pools and machines         | `pools`, `machines`, `machineStatus`, `usageRollup`, option `minContext`    | next  |
+| Pools and machines         | `pools`, `machines`, `machineStatus`, `usageRollup`, option `minContext`    | 0.4   |
 | Check the daemon           | `capabilities`, `refreshCapabilities`, `status`                             | 0.1   |
 | Run a prompt               | `runPrompt`, `streamPrompt`                                                 | 0.1   |
 | Create or reopen a session | `createSession`, `openSession`                                              | 0.2   |
@@ -189,10 +189,11 @@ each operation. It never infers support from a version number. An operation the
 installed Obey cannot serve rejects with `unsupported_protocol` or
 `unsupported_capability` before anything is created.
 
-| Obey                         | Supported                                                                                  |
-| ---------------------------- | ------------------------------------------------------------------------------------------ |
-| 0.12.0 and later             | One-shot prompts with live events, discovery, sessions and controls                        |
-| Advertising `session_timers` | Session timers: v1 for `timerOwner`, v2 for `timerPromptsToClient`; 0.13.0 advertises both |
+| Obey                         | Supported                                                                                                                            |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| 0.12.0 and later             | One-shot prompts with live events, discovery, sessions and controls                                                                  |
+| Advertising `session_timers` | Session timers: v1 for `timerOwner`, v2 for `timerPromptsToClient`; 0.13.0 advertises both                                           |
+| 0.15.0 and later             | Pools and paired machines: `pools`, `machines`, `machineStatus`, `usageRollup`, `minContext`, and `poolMember` and `node` on results |
 
 Platforms: tested on Linux and on macOS 26.5 arm64. Windows is unverified:
 one-shot prompts may work, but graceful shutdown is unsupported.

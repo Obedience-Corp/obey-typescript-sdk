@@ -1,5 +1,50 @@
 # Integration evidence
 
+## Obey 0.15.0 installed-release verification, 2026-12-21
+
+Clean SDK candidate `94a758c5fccce340c506af8e881f296e1fd3b20e` passed
+`OBEY_EXPECT_VERSION=0.15.0 just test installed` on Linux arm64 (Docker on
+macOS), with Node.js v24.24.0. The candidate was packed before the version
+bump to 0.4.0; its tarball SHA-256 was
+`be8d58b67372809911b8de16baaaf3a6506caba4cb82f45035609c854397bc62`, and the
+consumer's four self-tests passed.
+
+| Component | Version         | Provenance            |
+| --------- | --------------- | --------------------- |
+| Festival  | 0.3.46          | bootstrap: latest     |
+| camp      | v0.23.0         | commit `5c081720d73c` |
+| Obey      | 0.15.0 (stable) | commit `a4c2a762`     |
+
+Obey came from verified `official-obey`, marketplace commit
+`2d36e623135f329a9501b03f0a0cfa198819bbdc`, executable SHA-256
+`2eec2eaeb9d054c83d69045e1401060da3bb8943450a190bd442bae5c72bfd3a`.
+
+- **Capabilities and status.** The doctor document advertised 19 protocols,
+  among them `obey.pools.status`, `obey.machines.list`,
+  `obey.machines.status`, `obey.usage.rollup` and `obey.session.min_context`,
+  each at version 1. `status()` reported 17 daemon features and version
+  `0.15.0`, read from `daemon_version`.
+- **Discovery, one-shot and persistent.** Discovery made no endpoint requests
+  for inventory and left no sessions. `runPrompt` negotiated protocol v2,
+  returned the exact fixture answer from one provider request and stopped its
+  session. `createSession`, `send`, `wait`, a same-key resend that came back
+  deduplicated, `state` and `stop` passed.
+- **Session timers, approve and cancel.** As in the 0.13.0 run below: the 10
+  minute timer was listed by two clients, cancelled, and a second cancel failed
+  with `not_found`; the 2 second prompt timer fired 2.1 seconds after it was
+  set and started no turn. `call_fixture_3` for `camp_command` was held for
+  approval, approved and ran once. The cancelled turn reported
+  `TURN_CANCELLED`.
+- **Daemon unavailable.** Typed `daemon_unavailable`, no automatic start.
+
+The provider fixture served 9 requests in total. Live events were advertised
+but not verified by this lane.
+
+This run did not call `pools`, `machines`, `machineStatus`, `usageRollup` or
+`minContext`, and served no pool turn, so `poolMember` and `node` were not
+checked against a real daemon. Those are covered by the unit tests and by
+the process lane against a fake `obey`.
+
 ## Native macOS with the host Obey, 2026-12-11
 
 SDK source `a6151b2f4b5276d6b66b9184f9501376d8d0fe47` ran natively on macOS
