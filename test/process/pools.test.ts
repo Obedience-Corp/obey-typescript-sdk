@@ -22,8 +22,6 @@ const READS: Plan = {
   "usage rollup": { lines: [line(usageDoc())] },
 };
 
-const FLAGS = ["--json", "--protocol-version", "1", "--timeout"];
-
 function commands(f: ReturnType<typeof fake>, name: string): string[][] {
   return f
     .invocations()
@@ -50,8 +48,7 @@ test("the pool reads run the exact commands after the capabilities-only handshak
   assert.equal(rollup.rows[0]?.tokensInput, 1200n);
   await client.usageRollup();
 
-  const heads = (name: string) =>
-    commands(f, name).map((args) => args.slice(0, args.indexOf("--json")));
+  const heads = (name: string) => commands(f, name).map((args) => args.slice(0, -1));
   assert.deepEqual(heads("pools"), [
     ["pools", "status"],
     ["pools", "status", "team-pool"],
@@ -80,7 +77,8 @@ test("the pool reads run the exact commands after the capabilities-only handshak
     ...commands(f, "machines"),
     ...commands(f, "usage"),
   ]) {
-    assert.deepEqual(args.slice(args.indexOf("--json"), -1), FLAGS);
+    assert.equal(args.at(-1), "--json");
+    assert.ok(!args.includes("--protocol-version") && !args.includes("--timeout"));
   }
   await client.close();
 });
@@ -117,7 +115,12 @@ test("pool reads reject a wrong document, another pool or machine, and bad reque
   });
   const f = fake(wrong({ schema: "obey.pools.status", version: 2 }));
   const client = new ObeyClient(FAKE, { env: f.env });
-  assert.equal((await obeyError(client.pools())).code, "unsupported_protocol");
+  assert.equal((await obeyError(client.pools())).code, "protocol_error");
+  const other = fake(wrong({ schema: "obey.other", version: 1 }));
+  const c1 = new ObeyClient(FAKE, { env: other.env });
+  assert.equal((await obeyError(c1.machines())).code, "protocol_error");
+  assert.equal((await obeyError(c1.usageRollup())).code, "protocol_error");
+  await c1.close();
   await client.close();
 
   const malformed = fake({ ...READS, "pools status": { lines: ["{bad"] } });

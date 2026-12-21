@@ -398,7 +398,7 @@ export class ObeyClient implements AsyncDisposable {
     }
     const pool = goTrimSpace(name ?? "");
     const args = pool === "" ? ["pools", "status"] : ["pools", "status", pool];
-    const text = await this.#discovery("pools_status", POOLS_STATUS, "pools", args, signal);
+    const text = await this.#discovery("pools_status", POOLS_STATUS, "pools", args, signal, true);
     return decodeDiscovery("pools", text, () => decodePoolStatus(text, pool));
   }
 
@@ -411,6 +411,7 @@ export class ObeyClient implements AsyncDisposable {
       "machines",
       ["machines", "list"],
       signal,
+      true,
     );
     return decodeDiscovery("machines", text, () => decodeMachineList(text));
   }
@@ -433,6 +434,7 @@ export class ObeyClient implements AsyncDisposable {
       "machine_status",
       args,
       signal,
+      true,
     );
     return decodeDiscovery("machine_status", text, () => decodeMachineStatus(text, id));
   }
@@ -450,7 +452,14 @@ export class ObeyClient implements AsyncDisposable {
     } catch (error) {
       throw fromFailure("usage_rollup", error, "invalid_options");
     }
-    const text = await this.#discovery("usage_rollup", USAGE_ROLLUP, "usage_rollup", args, signal);
+    const text = await this.#discovery(
+      "usage_rollup",
+      USAGE_ROLLUP,
+      "usage_rollup",
+      args,
+      signal,
+      true,
+    );
     return decodeDiscovery("usage_rollup", text, () => decodeUsageRollup(text));
   }
 
@@ -851,7 +860,9 @@ export class ObeyClient implements AsyncDisposable {
 
   /**
    * Go Client.discovery: the capabilities-only handshake, then the command, both inside one
-   * 30 s bound, with the remaining time forwarded as `--timeout`.
+   * 30 s bound, with the remaining time forwarded as `--timeout`. `plain` is for commands
+   * with no `--protocol-version` or `--timeout` flag: the argv is `args --json`, the bound is
+   * enforced here, and a document for another schema or version is a protocol_error.
    */
   async #discovery(
     key: string,
@@ -859,6 +870,7 @@ export class ObeyClient implements AsyncDisposable {
     operation: string,
     args: readonly string[],
     signal: AbortSignal | undefined,
+    plain = false,
   ): Promise<string> {
     this.#checkOpen();
     const ms = timing.unaryTimeoutMs;
@@ -896,7 +908,16 @@ export class ObeyClient implements AsyncDisposable {
         });
       }
       const { text, out } = await this.#finiteDocument(
-        [...args, "--json", "--protocol-version", "1", "--timeout", formatGoDuration(remaining)],
+        plain
+          ? [...args, "--json"]
+          : [
+              ...args,
+              "--json",
+              "--protocol-version",
+              "1",
+              "--timeout",
+              formatGoDuration(remaining),
+            ],
         operation,
         bound.signal,
       );
@@ -924,7 +945,7 @@ export class ObeyClient implements AsyncDisposable {
           );
         case "unsupported":
           throw new ObeyError({
-            code: "unsupported_protocol",
+            code: plain ? "protocol_error" : "unsupported_protocol",
             operation,
             protocol: { name: head.schema, version: head.version },
             rawRecord: text,
