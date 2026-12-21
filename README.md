@@ -134,8 +134,10 @@ context holds it, and Obey refuses the session when no member can. `pools`
 reads each member's free slots, `machines` and `machineStatus` read the paired
 machines, and `usageRollup` adds up tokens and cost.
 On a pool turn, `result.poolMember` and `result.node` name the member and machine
-that served it, for example `laptop` and `local` (Obey 0.15.0 or later; both are
-empty strings otherwise).
+that served it, for example `laptop` and `local`. They are set only on a live run,
+which needs Obey 0.15.0 or later and a camp on the call or the client. A run
+without a camp is final-only and returns both as empty strings, and so does
+`turn.wait`.
 
 ```ts
 import { ObeyClient } from "@obedience-corp/obey-sdk";

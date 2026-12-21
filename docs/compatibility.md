@@ -17,6 +17,11 @@ by released Festival; see [integration evidence](integration-evidence.md).
 | Behavior reference | `obey-go-sdk` v0.3.1                                                                                                                                                                                                           |
 | Conformance corpus | `obey-go-sdk` v0.3.1, commit `fde44475ba2675c2aa36e1780ffbb3bff9492347`, 68 fixtures, no `corpus_version` yet                                                                                                                  |
 
+`Result.poolMember` and `Result.node` come only from a live run (run protocol
+2). The SDK chooses it only when the run has a camp, from the call or the
+client, and the daemon reports the features live runs need. A run without a
+camp is final-only and returns both empty, and `turn.wait` always does.
+
 `status().version` reads `daemon_version` and falls back to `version`. Obey
 0.13.0 sends only `daemon_version`; the Go SDK v0.3.1 reads only `version`, so its
 `DaemonStatus.Version` is empty against that release. The Python SDK makes the
@@ -38,9 +43,10 @@ support from a version number.
 
 Verified combinations with a real CLI and daemon:
 
-| SDK candidate | Obey            | Installed by    | Platform         | Result                                                                                                                                         |
-| ------------- | --------------- | --------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `d475db8`     | 0.13.0 (stable) | Festival 0.3.43 | Linux arm64      | Discovery, one-shot and persistent pass                                                                                                        |
-| `4749914`     | 0.13.0 (stable) | Festival 0.3.43 | Linux arm64      | Also timers, approve and cancel pass                                                                                                           |
-| `a6151b2`     | CLI 0.12.0      | Obey installer  | macOS 26.5 arm64 | Discovery, one-shot, persistent and abort pass; timers unsupported by the CLI                                                                  |
-| `94a758c`     | 0.15.0 (stable) | Festival 0.3.46 | Linux arm64      | Discovery, one-shot, persistent, timers, approve and cancel pass; pool, machine, usage and minimum context protocols advertised but not called |
+| SDK candidate | Obey               | Installed by                          | Platform         | Result                                                                                                                                                                    |
+| ------------- | ------------------ | ------------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `d475db8`     | 0.13.0 (stable)    | Festival 0.3.43                       | Linux arm64      | Discovery, one-shot and persistent pass                                                                                                                                   |
+| `4749914`     | 0.13.0 (stable)    | Festival 0.3.43                       | Linux arm64      | Also timers, approve and cancel pass                                                                                                                                      |
+| `a6151b2`     | CLI 0.12.0         | Obey installer                        | macOS 26.5 arm64 | Discovery, one-shot, persistent and abort pass; timers unsupported by the CLI                                                                                             |
+| `94a758c`     | 0.15.0 (stable)    | Festival 0.3.46                       | Linux arm64      | Discovery, one-shot, persistent, timers, approve and cancel pass; pool, machine, usage and minimum context protocols advertised                                           |
+| `94a758c`     | 0.15.0 (published) | Obey release archive, isolated daemon | macOS arm64      | `pools`, `machines`, `usageRollup`, `minContext` placement and refusal pass; `poolMember` and `node` set on a run with a camp, empty without one; `machineStatus` not run |

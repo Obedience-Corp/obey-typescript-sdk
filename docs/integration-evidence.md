@@ -1,5 +1,32 @@
 # Integration evidence
 
+## Pools on Obey 0.15.0, native macOS, 2026-12-21
+
+The built SDK from this release branch (source identical to `94a758c`) ran
+natively on macOS arm64 with Node.js 26, against the published Obey 0.15.0
+macOS arm64 binary, byte-identical to the one in the public release archive.
+The daemon was a separate, isolated instance with its own home, socket and
+data directory, configured with one pool, `smokepool`: a single local Ollama
+member, `local`, with a 32768 token context and 2 slots. Inference ran on the
+local model only.
+
+- **`pools("smokepool")`** returned member `local`, up, 2 slots, context
+  32768.
+- **`machines()`** succeeded with no paired machines.
+- **`runPrompt` on the pool with a camp and `minContext: 8192`** completed
+  with `poolMember` `local` and `node` `local`.
+- **`runPrompt` with `minContext: 2000000`** was refused: no member's context
+  holds it. The SDK rejected with `ObeyError` code `indeterminate_creation`.
+- **`usageRollup({ since: "24h", by: ["machine"] })`** returned a row for
+  machine `local`.
+- **The same `runPrompt` without a camp** ran final-only on run protocol 1
+  (`result.protocol.version` 1) and returned `poolMember` and `node` as empty
+  strings. Obey's final-only output does not carry them, and the SDK chooses
+  the live protocol 2 only when the run has a camp, from the call or the
+  client.
+
+Not run against a real daemon: `machineStatus` and any paired machine.
+
 ## Obey 0.15.0 installed-release verification, 2026-12-21
 
 Clean SDK candidate `94a758c5fccce340c506af8e881f296e1fd3b20e` passed
@@ -40,10 +67,8 @@ Obey came from verified `official-obey`, marketplace commit
 The provider fixture served 9 requests in total. Live events were advertised
 but not verified by this lane.
 
-This run did not call `pools`, `machines`, `machineStatus`, `usageRollup` or
-`minContext`, and served no pool turn, so `poolMember` and `node` were not
-checked against a real daemon. Those are covered by the unit tests and by
-the process lane against a fake `obey`.
+This lane does not call `pools`, `machines`, `machineStatus`, `usageRollup`
+or `minContext`, and serves no pool turn. The run below covers those calls.
 
 ## Native macOS with the host Obey, 2026-12-11
 

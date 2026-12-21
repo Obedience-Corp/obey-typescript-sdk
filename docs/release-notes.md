@@ -12,17 +12,22 @@ npm install @obedience-corp/obey-sdk@0.4.0
   `unsupported_protocol` on an older Obey, before running anything.
 - `Result.poolMember` and `Result.node`, and the same fields on completion
   events, name the pool member and the machine (`local` or a paired machine
-  ID) that served a turn. Both are empty strings when the provider is not a
+  ID) that served a turn. Obey sends them only on a live run (run protocol
+  2), and the SDK picks a live run only when a camp is set on the call or the
+  client. A run without a camp is final-only and returns both as empty
+  strings, as does `turn.wait`. They are also empty when the provider is not a
   pool or Obey is older than 0.15.0.
 - Token and cost counters from `usageRollup` are `bigint`. The paired-machine
   fingerprint and credential ID are not typed fields; they stay in `raw`.
 
 ESM-only, Node.js 24+, Apache-2.0, no runtime dependencies. Tested on Linux
 against a fake `obey`, including the new calls, and against stable Obey
-0.15.0 installed by Festival. That run covered discovery, one-shot and
-persistent sessions, timers, approve and cancel, and confirmed that 0.15.0
-advertises the pool, machine, usage and minimum context protocols; it did not
-call the new methods against a real daemon. Windows is unverified.
+0.15.0 installed by Festival, covering discovery, one-shot and persistent
+sessions, timers, approve and cancel. On macOS arm64, the published Obey
+0.15.0 with a one-member local pool served `pools`, `machines`,
+`usageRollup`, a pool run with `minContext`, and `poolMember` and `node` on a
+run with a camp. `machineStatus` and paired machines were not run against a
+real daemon. Windows is unverified.
 This is a 0.x release: the API may change in a minor version.
 
 See [compatibility](compatibility.md) and
