@@ -136,8 +136,7 @@ machines, and `usageRollup` adds up tokens and cost.
 On a pool turn, `result.poolMember` and `result.node` name the member and machine
 that served it, for example `laptop` and `local`. They need Obey 0.15.0 or later.
 `turn.wait` sets them for any turn that ran on a pool. `runPrompt` and
-`streamPrompt` set them only on a live run, which needs a camp on the call or the
-client; without a camp the run is final-only and returns both as empty strings.
+`streamPrompt` set them on a run without a camp only with Obey 0.15.2 or later.
 
 ```ts
 import { ObeyClient } from "@obedience-corp/obey-sdk";

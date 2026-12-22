@@ -1,6 +1,6 @@
 # Compatibility
 
-Status: 0.4.0, a 0.x release. The process layer and client are tested against a fake
+Status: 0.4.1, a 0.x release. The process layer and client are tested against a fake
 `obey` executable in a container (`just test process`) and natively on macOS. The installed-release
 lane (`just test installed`) runs the packed SDK against stable Obey installed
 by released Festival; see [integration evidence](integration-evidence.md).
@@ -21,7 +21,7 @@ by released Festival; see [integration evidence](integration-evidence.md).
 `turn.wait`, and from a live run (run protocol 2) in `runPrompt` and
 `streamPrompt`. The SDK chooses a live run only when the run has a camp, from the call or the
 client, and the daemon reports the features live runs need. A run without a
-camp is final-only and returns both empty.
+camp is final-only, and returns both with Obey 0.15.2 or later.
 
 `status().version` reads `daemon_version` and falls back to `version`. Obey
 0.13.0 sends only `daemon_version`; the Go SDK v0.3.1 reads only `version`, so its

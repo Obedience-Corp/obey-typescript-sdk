@@ -32,6 +32,8 @@ export interface Envelope {
   readonly outputTokens: bigint | undefined;
   readonly cachedTokens: bigint | undefined;
   readonly latencyMs: bigint | undefined;
+  readonly poolMember: string;
+  readonly node: string;
   readonly code: string;
   readonly message: string;
   readonly severity: string;
@@ -77,6 +79,8 @@ function project(text: string, value: JsonObject): Envelope {
     outputTokens: optNumberInt(value, "output_tokens", "int64"),
     cachedTokens: optNumberInt(value, "cached_tokens", "int64"),
     latencyMs: optNumberInt(value, "latency_ms", "int64"),
+    poolMember: str(value, "pool_member"),
+    node: str(value, "node"),
     code: str(value, "code"),
     message: str(value, "message"),
     severity: str(value, "severity"),

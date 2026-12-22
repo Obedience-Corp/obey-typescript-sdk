@@ -138,6 +138,8 @@ export class ResultBuilder {
           ...(r.cachedTokens === undefined ? {} : { cachedTokens: r.cachedTokens }),
           ...(r.latencyMs === undefined ? {} : { latencyMs: latencyNumber(r.latencyMs) }),
         };
+        d.poolMember = r.poolMember;
+        d.node = r.node;
         break;
       case "event":
         if (projected.completion !== undefined) {

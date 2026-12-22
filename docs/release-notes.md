@@ -1,3 +1,19 @@
+# Obey TypeScript SDK v0.4.1
+
+```sh
+npm install @obedience-corp/obey-sdk@0.4.1
+```
+
+- `runPrompt` and `streamPrompt` now set `Result.poolMember` and `Result.node` on a
+  run without a camp. This needs Obey 0.15.2 or later; with an older Obey both stay
+  empty, as before.
+
+No API changes.
+
+Verified live on macOS arm64 against Obey 0.15.2 with an isolated daemon: without a
+camp, a run on a one-member local pool reported the member and machine, and a plain
+Ollama run reported only the machine. Paired machines were not run live.
+
 # Obey TypeScript SDK v0.4.0
 
 Pools and paired machines. The new calls need Obey 0.15.0 or later.
