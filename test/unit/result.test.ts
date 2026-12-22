@@ -175,3 +175,21 @@ test("a pool completion populates the result's poolMember and node", () => {
   assert.equal(plain.partial().node, "");
   assert.equal(plain.partial().text, "ok");
 });
+
+test("run v1 usage populates the result's poolMember and node", () => {
+  const cases = [
+    { fields: ',"pool_member":"laptop","node":"studio"', member: "laptop", node: "studio" },
+    { fields: ',"node":"local"', member: "", node: "local" },
+    { fields: "", member: "", node: "" },
+  ];
+  for (const { fields, member, node } of cases) {
+    const builder = new ResultBuilder("obey.session.run", 1);
+    const records = loadFixture("v1_success.json").records.map((record) =>
+      /"type":\s*"usage"/.test(record) ? record.replace(/\}\s*$/, `${fields}}`) : record,
+    );
+    assert.equal(addAll(builder, records), undefined);
+    const result = builder.finish({ exitCode: 0 });
+    assert.equal(result.poolMember, member);
+    assert.equal(result.node, node);
+  }
+});
